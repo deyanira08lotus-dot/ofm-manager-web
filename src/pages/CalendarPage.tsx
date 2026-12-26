@@ -329,21 +329,25 @@ export default function CalendarPage() {
                   ))}
                 </div>
 
+                {friendlyMsg && <p className="text-xs text-rose-400">{friendlyMsg}</p>}
                 <Button
                   disabled={simulating}
                   onClick={async () => {
                     setFriendlyMsg(null);
-                    const result = await playFriendlyMatch({
-                      rivalId: rivalId || rivals[0].id,
-                      userHome,
-                    });
-                    if (result) navigate("/partido");
-                    else setFriendlyMsg("No se pudo jugar el amistoso.");
+                    try {
+                      const result = await playFriendlyMatch({
+                        rivalId: rivalId || rivals[0].id,
+                        userHome,
+                      });
+                      if (result) navigate("/partido");
+                      else setFriendlyMsg("No se pudo jugar el amistoso (sin resultado).");
+                    } catch (e) {
+                      setFriendlyMsg("Error: " + (e instanceof Error ? e.message : String(e)));
+                    }
                   }}
                 >
                   {simulating ? "Jugando..." : "Jugar amistoso"}
                 </Button>
-                {friendlyMsg && <p className="text-xs text-rose-400">{friendlyMsg}</p>}
               </>
             )}
           </div>

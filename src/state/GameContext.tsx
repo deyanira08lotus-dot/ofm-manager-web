@@ -767,7 +767,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
           setLeague(res.league);
           setLastMatch(res.match);
           setMatches((prev) => [res.match, ...prev].slice(0, 30));
-          await backend.saveLeague(res.league);
+          await backend.saveLeague(res.league).catch((e) => console.warn("saveLeague (amistoso)", e));
           await backend.saveMatch(club.id, res.match).catch(() => {});
           return res.match;
         } finally {
