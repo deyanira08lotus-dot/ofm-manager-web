@@ -112,7 +112,7 @@ interface GameState {
   setPlayerTraining(playerId: string, focus: string | null, role: string): Promise<void>;
   markNewsRead(id: string): Promise<void>;
   playMatch(): Promise<MatchResult | null>;
-  playFriendlyMatch(): Promise<MatchResult | null>;
+  playFriendlyMatch(opts?: { rivalId?: string; userHome?: boolean }): Promise<MatchResult | null>;
   /* FASE 3 */
   upgradeFacility(key: string): Promise<string | null>;
   setTicketPrice(price: number): Promise<void>;
@@ -758,11 +758,11 @@ export function GameProvider({ children }: { children: ReactNode }) {
         }
       },
 
-      async playFriendlyMatch() {
+      async playFriendlyMatch(opts) {
         if (!club || !league) return null;
         setSimulating(true);
         try {
-          const res = simFriendly({ league, club, players, coachLevel });
+          const res = simFriendly({ league, club, players, coachLevel, ...opts });
           if (!res) return null;
           setLeague(res.league);
           setLastMatch(res.match);

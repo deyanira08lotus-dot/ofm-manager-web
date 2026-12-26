@@ -5,7 +5,7 @@
  */
 import { useMemo, useState } from "react";
 import { CalendarDays, ChevronLeft, ChevronRight } from "lucide-react";
-import { Badge, Card, EmptyState } from "@/components/ui";
+import { Badge, Button, Card, EmptyState } from "@/components/ui";
 import { useGame } from "@/state/GameContext";
 import { userFixtures, isPlayable } from "@/game/league";
 import { worldMember } from "@/game/multiplayer";
@@ -43,8 +43,16 @@ function dateKey(iso: string): string {
 }
 
 export default function CalendarPage() {
-  const { club, world, competitions } = useGame();
+  const { club, world, competitions, league, playFriendlyMatch, simulating } = useGame();
   const today = dateKey(gameNow().toISOString());
+
+  const rivals = useMemo(
+    () => (league ? league.clubs.filter((c) => !c.isUser).sort((a, b) => b.rating - a.rating) : []),
+    [league]
+  );
+  const [rivalId, setRivalId] = useState("");
+  const [userHome, setUserHome] = useState(true);
+  const [friendlyMsg, setFriendlyMsg] = useState<string | null>(null);
 
   const [monthCursor, setMonthCursor] = useState(() => {
     const d = gameNow();
@@ -217,17 +225,7 @@ export default function CalendarPage() {
       <Card
         dense
         title={formatGameDate(selectedDate)}
-        subtitle={selectedEvents.length === 0 ? "Día libre — podés jugar un amistoso" : undefined}
-        action={
-          selectedEvents.length === 0 ? (
-            <button
-              onClick={() => navigate("/liga")}
-              className="rounded-lg border border-white/10 bg-white/5 px-3 py-1.5 text-xs font-semibold text-white/80"
-            >
-              Amistoso
-            </button>
-          ) : undefined
-        }
+        subtitle={selectedEvents.length === 0 ? "Día libre — sin partidos oficiales" : undefined}
       >
         {selectedEvents.length > 0 && (
           <ul className="divide-y divide-white/5">
@@ -277,6 +275,78 @@ export default function CalendarPage() {
               );
             })}
           </ul>
+        )}
+      </Card>
+
+      <Card
+        dense
+        title="Amistoso"
+        subtitle={
+          selectedDate === today
+            ? "Elegí rival y si jugás de local o visitante"
+            : selectedDate < today
+            ? "Ese día ya pasó"
+            : "Los amistosos se juegan el día de hoy; volvé cuando llegue esa fecha"
+        }
+      >
+        {selectedDate === today && (
+          <div className="space-y-3 px-4 pb-4">
+            {rivals.length === 0 ? (
+              <p className="text-sm text-white/50">No hay rivales disponibles en tu liga.</p>
+            ) : (
+              <>
+                <label className="block text-xs text-white/50">
+                  Rival
+                  <select
+                    value={rivalId || rivals[0].id}
+                    onChange={(e) => setRivalId(e.target.value)}
+                    className="mt-1 w-full rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-sm text-white/85"
+                  >
+                    {rivals.map((r) => (
+                      <option key={r.id} value={r.id}>
+                        {r.name} · {r.rating}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <div className="grid grid-cols-2 gap-2">
+                  {[
+                    { label: "Local", value: true },
+                    { label: "Visitante", value: false },
+                  ].map((o) => (
+                    <button
+                      key={o.label}
+                      onClick={() => setUserHome(o.value)}
+                      className={`rounded-lg border px-3 py-2 text-sm font-semibold ${
+                        userHome === o.value
+                          ? "border-emerald-500/50 bg-emerald-500/15 text-emerald-300"
+                          : "border-white/10 bg-white/5 text-white/60"
+                      }`}
+                    >
+                      {o.label}
+                    </button>
+                  ))}
+                </div>
+
+                <Button
+                  disabled={simulating}
+                  onClick={async () => {
+                    setFriendlyMsg(null);
+                    const result = await playFriendlyMatch({
+                      rivalId: rivalId || rivals[0].id,
+                      userHome,
+                    });
+                    if (result) navigate("/partido");
+                    else setFriendlyMsg("No se pudo jugar el amistoso.");
+                  }}
+                >
+                  {simulating ? "Jugando..." : "Jugar amistoso"}
+                </Button>
+                {friendlyMsg && <p className="text-xs text-rose-400">{friendlyMsg}</p>}
+              </>
+            )}
+          </div>
         )}
       </Card>
     </div>

@@ -408,12 +408,20 @@ export function playFriendly(params: {
   club: Club;
   players: Player[];
   coachLevel: number;
+  /** Rival elegido (si no se indica, se sortea uno) */
+  rivalId?: string;
+  /** true = local, false = visitante. Si no se indica, cancha neutral como antes. */
+  userHome?: boolean;
 }): { league: LeagueState; match: MatchResult } | null {
   const league: LeagueState = JSON.parse(JSON.stringify(params.league));
   const rivals = league.clubs.filter((c) => !c.isUser);
   if (!rivals.length) return null;
   const rng = new Rng(`${league.id}:friendly:${Date.now()}`);
-  const rival = rng.pick(rivals);
+  const rival = (params.rivalId ? rivals.find((c) => c.id === params.rivalId) : undefined) ?? rng.pick(rivals);
+  const sideChosen = params.userHome !== undefined;
+  const userHome = params.userHome ?? true;
+  const userTeam = buildUserTeam(params.club, params.players, params.coachLevel);
+  const rivalTeam = buildAiTeam(rival, league.country, `${league.id}:friendly:${rival.id}`);
 
   const match = simulateMatch({
     seed: `${league.id}:friendly:${Date.now()}`,
@@ -422,9 +430,9 @@ export function playFriendly(params: {
     competition: "Amistoso de pretemporada",
     round: null,
     leagueId: league.id,
-    home: buildUserTeam(params.club, params.players, params.coachLevel),
-    away: buildAiTeam(rival, league.country, `${league.id}:friendly:${rival.id}`),
-    neutral: true,
+    home: userHome ? userTeam : rivalTeam,
+    away: userHome ? rivalTeam : userTeam,
+    neutral: !sideChosen,
   });
 
   applyMatchToLeague(league, match, { countStats: false });
