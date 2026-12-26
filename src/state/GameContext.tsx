@@ -12,7 +12,7 @@ import type { Club, NewsItem, Player, StaffMember, Tactics, UserProfile } from "
 import { backend, type AuthUser, type RankingRow } from "@/services/backend";
 import type { CreateClubInput } from "@/game/club";
 import {
-  buildAiTeam, buildUserTeam, createLeague, mergePlayers,
+  applyMatchToLeague, buildAiTeam, buildUserTeam, createLeague, mergePlayers,
   playFriendly as simFriendly, playNextRound, recoverConditions, sortedTable,
   type LeagueState,
 } from "@/game/league";
@@ -195,6 +195,7 @@ interface GameState {
   /* FASE 16 */
   liveMatch: LiveMatchState | null;
   startLiveMatch(): Promise<string | null>;
+  startLiveFriendly(opts?: { rivalId?: string; userHome?: boolean }): Promise<string | null>;
   advanceLiveMatch(toMinute: number): void;
   liveSubstitution(outId: string, inId: string): string | null;
   liveTacticChange(patch: Partial<Tactics>): string | null;
@@ -1453,6 +1454,29 @@ export function GameProvider({ children }: { children: ReactNode }) {
         return null;
       },
 
+      async startLiveFriendly(opts) {
+        if (!club || !league) return "Sin datos";
+        const rivals = league.clubs.filter((c) => !c.isUser);
+        const rival = (opts?.rivalId ? rivals.find((c) => c.id === opts.rivalId) : undefined) ?? rivals[0];
+        if (!rival) return "No hay rivales disponibles.";
+        const userHome = opts?.userHome ?? true;
+        const userTeam = buildUserTeam(club, players, coachLevel);
+        const aiTeam = buildAiTeam(rival, league.country, `${league.id}:friendly:${rival.id}`);
+        setLiveMatch(createLiveMatch({
+          id: `mf_${uid("x").slice(-6)}`,
+          seed: `${league.id}:friendly:${rival.id}:${Date.now()}`,
+          date: gameNow().toISOString(),
+          competition: "Amistoso",
+          round: null,
+          leagueId: league.id,
+          fixtureId: null,
+          home: userHome ? userTeam : aiTeam,
+          away: userHome ? aiTeam : userTeam,
+          neutral: opts?.userHome === undefined,
+        }));
+        return null;
+      },
+
       advanceLiveMatch(toMinute) {
         setLiveMatch((prev) => (prev ? advanceLive(prev, toMinute).state : prev));
       },
@@ -1481,6 +1505,24 @@ export function GameProvider({ children }: { children: ReactNode }) {
         if (!club || !liveMatch) return null;
         const finished = liveMatch.finished ? liveMatch : advanceLive(liveMatch, 90).state;
         const match = buildResult(finished);
+
+        /* Amistoso dirigido en directo: no puntúa ni toca finanzas/fama, solo la condición de los jugadores */
+        if (!finished.fixtureId && finished.id.startsWith("mf_")) {
+          if (league) {
+            const nextLeague: LeagueState = JSON.parse(JSON.stringify(league));
+            applyMatchToLeague(nextLeague, match, { countStats: false });
+            nextLeague.lastMatchId = match.id;
+            nextLeague.updatedAt = Date.now();
+            setLeague(nextLeague);
+            backend.saveLeague(nextLeague).catch((e) => console.warn("saveLeague (amistoso en directo)", e));
+          }
+          setLastMatch(match);
+          setMatches((prev) => [match, ...prev].slice(0, 30));
+          setLiveMatch(null);
+          backend.saveMatch(club.id, match).catch(() => {});
+          return match;
+        }
+
         const nextWorld = world && finished.fixtureId
           ? commitWorldLiveResult({ league: world, fixtureId: finished.fixtureId, match })
           : world;

@@ -43,7 +43,7 @@ function dateKey(iso: string): string {
 }
 
 export default function CalendarPage() {
-  const { club, world, competitions, league, playFriendlyMatch, simulating } = useGame();
+  const { club, world, competitions, league, playFriendlyMatch, startLiveFriendly, simulating } = useGame();
   const today = dateKey(gameNow().toISOString());
 
   const rivals = useMemo(
@@ -335,6 +335,25 @@ export default function CalendarPage() {
                   onClick={async () => {
                     setFriendlyMsg(null);
                     try {
+                      const err = await startLiveFriendly({
+                        rivalId: rivalId || rivals[0].id,
+                        userHome,
+                      });
+                      if (err) setFriendlyMsg(err);
+                      else navigate("/directo");
+                    } catch (e) {
+                      setFriendlyMsg("Error: " + (e instanceof Error ? e.message : String(e)));
+                    }
+                  }}
+                >
+                  Dirigir el partido en directo
+                </Button>
+                <Button
+                  variant="ghost"
+                  disabled={simulating}
+                  onClick={async () => {
+                    setFriendlyMsg(null);
+                    try {
                       const result = await playFriendlyMatch({
                         rivalId: rivalId || rivals[0].id,
                         userHome,
@@ -346,7 +365,7 @@ export default function CalendarPage() {
                     }
                   }}
                 >
-                  {simulating ? "Jugando..." : "Jugar amistoso"}
+                  {simulating ? "Simulando..." : "Simular rápido"}
                 </Button>
               </>
             )}
