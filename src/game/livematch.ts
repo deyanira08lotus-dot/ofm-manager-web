@@ -67,10 +67,28 @@ export interface LiveMatchState {
   /** Ajustes tácticos hechos por el usuario en este partido */
   adjustments: number;
   rngCursor: number;
+  /** Jugadas por minuto (para animar el campo). Opcional por compatibilidad. */
+  plays?: LivePlay[];
+  /** Minutos de posesión acumulados y posesión inicial del local */
+  hold?: Record<Side, number>;
+  possBase?: number;
+}
+
+export type PlayRoute = "posesion" | "bandas" | "centro" | "contra" | "largo";
+
+/** Una jugada de un minuto: quién tiene el balón, por dónde ataca y cómo acaba */
+export interface LivePlay {
+  minute: number;
+  side: Side;
+  route: PlayRoute;
+  outcome: "none" | "goal" | "save" | "miss" | "corner";
+  shooterId?: string;
+  assisterId?: string;
+  keeperId?: string;
 }
 
 export const MAX_SUBS = 5;
-export const MAX_ADJUSTMENTS = 6;
+export const MAX_ADJUSTMENTS = 10;
 
 /** Bloques en los que se puede pausar cómodamente */
 export const LIVE_CHECKPOINTS = [15, 30, 45, 60, 75, 90];
@@ -158,6 +176,8 @@ export function createLiveMatch(input: {
     momentum: 0,
     adjustments: 0,
     rngCursor: 0,
+    plays: [],
+    hold: { home: 0, away: 0 },
   };
 
   const homeBoost = state.neutral ? 0 : 3.2;
@@ -165,6 +185,7 @@ export function createLiveMatch(input: {
   const share = power.home.mid / (power.home.mid + power.away.mid);
   state.stats.home.possession = Math.round(Math.max(28, Math.min(72, share * 100)));
   state.stats.away.possession = 100 - state.stats.home.possession;
+  state.possBase = state.stats.home.possession;
 
   state.events.push({
     minute: 0,
@@ -204,6 +225,41 @@ function currentPowers(state: LiveMatchState): Powers {
     };
   };
   return { home: build("home"), away: build("away") };
+}
+
+/** Efectos del plan de juego (estilo de construcción, zona de ataque, línea defensiva) */
+function styleMods(own: Tactics, foe: Tactics) {
+  const bu = own.buildUp ?? "Equilibrado";
+  const zone = own.attackZone ?? "Mixto";
+  const foeLine = foe.defLine ?? "Media";
+  const foeAggressive = foe.mentality === "Ofensiva" || foe.mentality === "Muy ofensiva" || foeLine === "Alta";
+  let rate = 1, quality = 0, possession = 0, onTarget = 0;
+  let fatigue = own.defLine === "Alta" ? 1.05 : own.defLine === "Baja" ? 0.95 : 1;
+
+  if (bu === "Posesión") { rate *= 0.95; possession += 9; fatigue *= 0.96; quality += 0.01; }
+  else if (bu === "Contraataque") { possession -= 8; rate *= foeAggressive ? 1.16 : 0.9; quality += foeAggressive ? 0.045 : 0; }
+  else if (bu === "Balón largo") { possession -= 5; rate *= 1.03; onTarget -= 0.03; }
+
+  if (zone === "Bandas") { rate *= 1 + (own.width - 50) / 700; onTarget -= 0.015; quality += own.width >= 60 ? 0.012 : -0.01; }
+  else if (zone === "Centro") { rate *= foeLine === "Baja" ? 0.94 : 1.04; quality += 0.012; }
+
+  if (foeLine === "Alta") { rate *= 0.94; if (bu === "Contraataque" || bu === "Balón largo") quality += 0.05; }
+  else if (foeLine === "Baja") { rate *= 1.04; quality -= 0.02; }
+
+  return { rate, quality, possession, onTarget, fatigue };
+}
+
+function pickRoute(t: Tactics, rng: Rng): PlayRoute {
+  const bu = t.buildUp ?? "Equilibrado";
+  const zone = t.attackZone ?? "Mixto";
+  const w: Record<PlayRoute, number> = {
+    posesion: bu === "Posesión" ? 3.2 : 1,
+    bandas: zone === "Bandas" ? 3 : zone === "Centro" ? 0.6 : 1.1,
+    centro: zone === "Centro" ? 3 : zone === "Bandas" ? 0.6 : 1.1,
+    contra: bu === "Contraataque" ? 4 : 0.35,
+    largo: bu === "Balón largo" ? 4 : 0.3,
+  };
+  return rng.weighted((Object.keys(w) as PlayRoute[]).map((k) => [k, w[k]] as const));
 }
 
 function mentalityMod(t: Tactics) {
@@ -249,6 +305,26 @@ export function advanceLive(state: LiveMatchState, toMinute: number): AdvanceRes
     const rng = new Rng(`${next.seed}:m${minute}:${next.rngCursor}:${next.adjustments}:${next.subsUsed.home}${next.subsUsed.away}`);
     const power = currentPowers(next);
 
+    next.plays ??= [];
+    next.hold ??= { home: 0, away: 0 };
+    const playsAtStart = next.plays.length;
+    const modsBy: Record<Side, ReturnType<typeof styleMods>> = {
+      home: styleMods(next.teams.home.tactics, next.teams.away.tactics),
+      away: styleMods(next.teams.away.tactics, next.teams.home.tactics),
+    };
+    const flowRng = new Rng(`${next.seed}:h${minute}`);
+    const momentumHome = next.userSide === "home" ? next.momentum : -next.momentum;
+    const pHome = clamp(
+      power.home.mid / (power.home.mid + power.away.mid) + (modsBy.home.possession - modsBy.away.possession) / 250 + momentumHome / 700,
+      0.25, 0.75
+    );
+    const holder: Side = flowRng.chance(pHome) ? "home" : "away";
+    next.hold[holder]++;
+    const routeBy: Record<Side, PlayRoute> = {
+      home: pickRoute(next.teams.home.tactics, new Rng(`${next.seed}:r${minute}:home`)),
+      away: pickRoute(next.teams.away.tactics, new Rng(`${next.seed}:r${minute}:away`)),
+    };
+
     if (minute === 45) {
       push({ minute, type: "info", side: "none", text: `Descanso: ${next.teams.home.short} ${next.goals.home} - ${next.goals.away} ${next.teams.away.short}.` });
     }
@@ -262,7 +338,7 @@ export function advanceLive(state: LiveMatchState, toMinute: number): AdvanceRes
 
       // Desgaste físico (el ritmo y la presión cansan más)
       for (const s of onPitch) {
-        const drain = (0.34 - s.player.attributes.stamina / 900) * (0.7 + tactics.tempo / 130 + tactics.pressing / 320);
+        const drain = (0.34 - s.player.attributes.stamina / 900) * (0.7 + tactics.tempo / 130 + tactics.pressing / 320) * modsBy[side].fatigue;
         s.fatigue += Math.max(0.08, drain);
         s.minutesPlayed += 1;
       }
@@ -274,10 +350,10 @@ export function advanceLive(state: LiveMatchState, toMinute: number): AdvanceRes
       const tempo = 0.82 + tactics.tempo / 100 * 0.34 + m.tempo / 220;
       const chanceRate =
         Math.max(2, Math.min(15, 4.6 + (power[side].att + m.att - power[foe].def) / 8.5 + (power[side].mid - power[foe].mid) / 22 + momentumBoost)) *
-        tempo / 90;
+        tempo * modsBy[side].rate * (holder === side ? 1.12 : 0.88) / 90;
 
       if (rng.chance(chanceRate)) {
-        resolveChance(next, side, minute, rng, power, push);
+        resolveChance(next, side, minute, rng, power, push, routeBy[side], modsBy[side]);
       }
 
       // Faltas y tarjetas (la presión alta genera más)
@@ -304,6 +380,16 @@ export function advanceLive(state: LiveMatchState, toMinute: number): AdvanceRes
 
     // Inercia: se mueve con las ocasiones y tiende a cero
     next.momentum = clamp(next.momentum * 0.97, -100, 100);
+
+    if (next.plays.length === playsAtStart) {
+      next.plays.push({ minute, side: holder, route: routeBy[holder], outcome: "none" });
+    }
+    const heldTotal = next.hold.home + next.hold.away;
+    const live = (next.hold.home / heldTotal) * 100;
+    const w = Math.min(1, minute / 20);
+    const homePoss = Math.round(clamp((next.possBase ?? 50) * (1 - w) + live * w, 25, 75));
+    next.stats.home.possession = homePoss;
+    next.stats.away.possession = 100 - homePoss;
   }
 
   if (next.minute >= 90 && !next.finished) {
@@ -325,14 +411,17 @@ function resolveChance(
   minute: number,
   rng: Rng,
   power: Powers,
-  push: (e: Omit<MatchEvent, "score">) => void
+  push: (e: Omit<MatchEvent, "score">) => void,
+  route: PlayRoute = "centro",
+  mods: { quality: number; onTarget: number } = { quality: 0, onTarget: 0 }
 ) {
   const foe: Side = side === "home" ? "away" : "home";
+  state.plays ??= [];
   const attackers = onPitchPlayers(state, side).filter((s) => s.player.position !== "GK");
   if (!attackers.length) return;
 
   state.stats[side].shots++;
-  const quality = Math.max(0.04, Math.min(0.55, 0.09 + rng.next() * 0.22 + (power[side].att - power[foe].def) / 480));
+  const quality = Math.max(0.04, Math.min(0.55, 0.09 + rng.next() * 0.22 + (power[side].att - power[foe].def) / 480 + mods.quality));
   state.stats[side].xg = Math.round((state.stats[side].xg + quality) * 100) / 100;
 
   // Momento a favor del que ataca
@@ -347,11 +436,16 @@ function resolveChance(
     })
   );
 
-  const onTargetP = 0.42 + (power[side].att - power[foe].def) / 420;
+  const onTargetP = 0.42 + (power[side].att - power[foe].def) / 420 + mods.onTarget;
   if (!rng.chance(onTargetP)) {
-    if (rng.chance(0.35)) state.stats[side].corners++;
-    else if (rng.chance(0.3)) {
-      push({ minute, type: "miss", side, playerName: shooter.player.name, text: `${shooter.player.name} dispara fuera por muy poco.` });
+    if (rng.chance(0.35)) {
+      state.stats[side].corners++;
+      state.plays.push({ minute, side, route, outcome: "corner", shooterId: shooter.player.id });
+    } else {
+      state.plays.push({ minute, side, route, outcome: "miss", shooterId: shooter.player.id });
+      if (rng.chance(0.3)) {
+        push({ minute, type: "miss", side, playerName: shooter.player.name, text: `${shooter.player.name} dispara fuera por muy poco.` });
+      }
     }
     return;
   }
@@ -375,16 +469,21 @@ function resolveChance(
     });
 
     state.momentum = clamp(state.momentum + (side === state.userSide ? 14 : -14), -100, 100);
-    push({
-      minute, type: "goal", side,
-      playerName: shooter.player.name,
-      secondName: assister?.player.name,
-      text: assister
-        ? `¡GOL de ${shooter.player.name}! Asistencia de ${assister.player.name}.`
-        : `¡GOL de ${shooter.player.name}! Definición perfecta.`,
-    });
+    const sn = shooter.player.name;
+    const an = assister?.player.name;
+    const goalText =
+      route === "contra"
+        ? (an ? `¡GOL de ${sn}! Contraataque letal con pase de ${an}.` : `¡GOL de ${sn}! Contraataque fulminante.`)
+        : route === "bandas"
+        ? (an ? `¡GOL de ${sn}! Centro desde la banda de ${an} y remate a la red.` : `¡GOL de ${sn}! Jugada por la banda y definición perfecta.`)
+        : route === "posesion"
+        ? (an ? `¡GOL de ${sn}! Jugada asociada y asistencia de ${an}.` : `¡GOL de ${sn}! Gran jugada colectiva.`)
+        : (an ? `¡GOL de ${sn}! Asistencia de ${an}.` : `¡GOL de ${sn}! Definición perfecta.`);
+    state.plays.push({ minute, side, route, outcome: "goal", shooterId: shooter.player.id, assisterId: assister?.player.id });
+    push({ minute, type: "goal", side, playerName: sn, secondName: an, text: goalText });
   } else {
     const gk = onPitchPlayers(state, foe).find((s) => s.player.position === "GK");
+    state.plays.push({ minute, side, route, outcome: "save", shooterId: shooter.player.id, keeperId: gk?.player.id });
     if (gk && rng.chance(0.55)) {
       push({ minute, type: "save", side: foe, playerName: gk.player.name, secondName: shooter.player.name, text: `¡Paradón de ${gk.player.name} al remate de ${shooter.player.name}!` });
     }
@@ -501,7 +600,10 @@ export function adjustTactics(state: LiveMatchState, patch: Partial<Tactics>): L
     patch.mentality ? `Mentalidad: ${patch.mentality}` :
     patch.pressing !== undefined ? `Presión ajustada a ${patch.pressing}` :
     patch.tempo !== undefined ? `Ritmo ajustado a ${patch.tempo}` :
-    patch.width !== undefined ? `Amplitud ajustada a ${patch.width}` : "Ajuste táctico";
+    patch.width !== undefined ? `Amplitud ajustada a ${patch.width}` :
+    patch.buildUp ? `Construcción: ${patch.buildUp}` :
+    patch.attackZone ? `Zona de ataque: ${patch.attackZone}` :
+    patch.defLine ? `Línea defensiva: ${patch.defLine}` : "Ajuste táctico";
 
   next.events.push({
     minute: next.minute,

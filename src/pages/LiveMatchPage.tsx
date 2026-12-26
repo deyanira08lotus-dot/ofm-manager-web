@@ -28,6 +28,7 @@ export default function LiveMatchPage() {
 
   const [auto, setAuto] = useState(false);
   const [speed, setSpeed] = useState<"slow" | "normal" | "fast">("normal");
+  const [pauseKey, setPauseKey] = useState(true);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null);
   const [subOut, setSubOut] = useState<string | null>(null);
@@ -37,9 +38,9 @@ export default function LiveMatchPage() {
   const lastMatchId = useRef<string | null>(null);
 
   const SPEED_DELAYS: Record<typeof speed, { quiet: number; event: number }> = {
-    slow: { quiet: 1500, event: 3200 },
-    normal: { quiet: 900, event: 2100 },
-    fast: { quiet: 320, event: 850 },
+    slow: { quiet: 4200, event: 8500 },
+    normal: { quiet: 2800, event: 6000 },
+    fast: { quiet: 1400, event: 3500 },
   };
 
   // Al empezar un partido nuevo, reinicia el contador de eventos ya vistos
@@ -57,13 +58,19 @@ export default function LiveMatchPage() {
   useEffect(() => {
     if (!auto || !liveMatch || liveMatch.finished) return;
     const hadNewEvent = liveMatch.events.length > lastEventCount.current;
+    const fresh = liveMatch.events.slice(lastEventCount.current);
     lastEventCount.current = liveMatch.events.length;
+    // Pausa automática en jugadas clave para poder reaccionar
+    if (pauseKey && fresh.some((e) => e.type === "goal" || e.type === "injury" || (e.type === "card" && /ROJA|expuls/i.test(e.text)))) {
+      setAuto(false);
+      return;
+    }
     const delays = SPEED_DELAYS[speed];
     const delay = hadNewEvent ? delays.event : delays.quiet;
     timer.current = window.setTimeout(() => advanceLiveMatch(liveMatch.minute + 1), delay);
     return () => { if (timer.current) window.clearTimeout(timer.current); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [auto, liveMatch, advanceLiveMatch, speed]);
+  }, [auto, liveMatch, advanceLiveMatch, speed, pauseKey]);
 
   useEffect(() => {
     if (liveMatch?.finished) setAuto(false);
@@ -278,6 +285,31 @@ export default function LiveMatchPage() {
                   </div>
                 ))}
               </div>
+              {([
+                ["buildUp", "Estilo de juego", ["Posesión", "Equilibrado", "Contraataque", "Balón largo"], "Equilibrado"],
+                ["attackZone", "Zona de ataque", ["Bandas", "Mixto", "Centro"], "Mixto"],
+                ["defLine", "Línea defensiva", ["Baja", "Media", "Alta"], "Media"],
+              ] as const).map(([key, label, opts, def]) => (
+                <div key={key}>
+                  <p className="mb-1 text-[10px] uppercase text-white/35">{label}</p>
+                  <div className="flex flex-wrap gap-1">
+                    {opts.map((o) => {
+                      const cur = (tactics[key] ?? def) === o;
+                      return (
+                        <button key={o} disabled={liveMatch.finished || adjLeft <= 0 || cur}
+                                onClick={() => doTactic({ [key]: o } as Partial<Tactics>)}
+                                className={`rounded-lg px-2.5 py-1.5 text-[11px] font-bold transition ${cur ? "bg-emerald-500 text-black" : "bg-white/10 hover:bg-white/20 disabled:opacity-40"}`}>
+                          {o}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+              <label className="flex items-center gap-2 text-[11px] text-white/50">
+                <input type="checkbox" checked={pauseKey} onChange={(e) => setPauseKey(e.target.checked)} />
+                Pausar automáticamente en goles, lesiones y rojas
+              </label>
               <p className="text-[11px] text-white/35">
                 Cada instrucción cuenta como un ajuste y afecta al resto del partido de forma inmediata.
               </p>

@@ -187,6 +187,10 @@ export interface Tactics {
   pressing: number;     // 0-100
   width: number;        // 0-100
   passingStyle: "Corto" | "Mixto" | "Directo";
+  /** Plan de juego (opcional; si falta se asume el valor neutro) */
+  buildUp?: "Posesión" | "Equilibrado" | "Contraataque" | "Balón largo";
+  attackZone?: "Bandas" | "Centro" | "Mixto";
+  defLine?: "Baja" | "Media" | "Alta";
   lineup: Record<string, string | null>; // slot -> playerId
   bench: string[];
   captainId: string | null;
