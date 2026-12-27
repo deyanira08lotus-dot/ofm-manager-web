@@ -13,7 +13,7 @@ import { recentComments } from "@/game/commentary";
 import { useGame } from "@/state/GameContext";
 import { POSITION_MAP } from "@/game/data/traits";
 import {
-  benchPlayers, conditionOf, dugoutAdvice, MAX_ADJUSTMENTS, MAX_SUBS, momentumLabel,
+  benchPlayers, conditionOf, dugoutAdvice, halftimeAdvice, MAX_ADJUSTMENTS, MAX_SUBS, momentumLabel,
   onPitchPlayers, viewSideOf, type LivePlayerState,
 } from "@/game/livematch";
 import { navigate } from "@/lib/router";
@@ -27,7 +27,7 @@ const EVENT_ICON: Record<string, string> = {
 export default function LiveMatchPage() {
   const {
     liveMatch, advanceLiveMatch, liveSubstitution, liveTacticChange, finishLiveMatch, abandonLiveMatch,
-    pvpWaiting, cancelPvp, startLiveChallenge, pvpChat, pvpSide, sendPvpChat,
+    pvpWaiting, cancelPvp, startLiveChallenge, pvpChat, pvpSide, sendPvpChat, pvpBreakUntil,
   } = useGame();
 
   const [auto, setAuto] = useState(false);
@@ -43,6 +43,12 @@ export default function LiveMatchPage() {
   });
   const [busy, setBusy] = useState(false);
   const lastChatAt = useRef(0);
+  const [clock, setClock] = useState(() => Date.now());
+  const realtime = !!liveMatch?.humanSides; // partido con otro manager: el reloj corre solo
+  const pauseAuto = () => { if (!realtime) setAuto(false); };
+  const isHost = realtime && liveMatch?.viewSide === liveMatch?.userSide;
+  const breakLeft = realtime && liveMatch?.minute === 45 && pvpBreakUntil > clock
+    ? Math.ceil((pvpBreakUntil - clock) / 1000) : 0;
   const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null);
   const [subOut, setSubOut] = useState<string | null>(null);
   const timer = useRef<number | null>(null);
@@ -68,16 +74,39 @@ export default function LiveMatchPage() {
   // Los minutos sin nada relevante pasan rápido; cuando ocurre un evento
   // (gol, ocasión, tarjeta...) el motor hace una pausa más larga para poder
   // disfrutarlo antes de seguir.
+  // En tiempo real el anfitrión mantiene el reloj en marcha y no se puede pausar
+  useEffect(() => {
+    if (isHost && liveMatch && !liveMatch.finished && !auto) setAuto(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isHost, liveMatch?.id]);
+
+  // Reloj para la cuenta regresiva del descanso
+  useEffect(() => {
+    if (!realtime || pvpBreakUntil <= 0) return;
+    setClock(Date.now());
+    const t = window.setInterval(() => setClock(Date.now()), 500);
+    return () => window.clearInterval(t);
+  }, [realtime, pvpBreakUntil]);
+
   useEffect(() => {
     if (!auto || !liveMatch || liveMatch.finished) return;
+    if (realtime) {
+      // Descanso de 30 s en el entretiempo; el resto del partido no se detiene
+      const wait = liveMatch.minute === 45 ? Math.max(0, pvpBreakUntil - Date.now()) : 0;
+      const hadEv = liveMatch.events.length > lastEventCount.current;
+      lastEventCount.current = liveMatch.events.length;
+      const d = SPEED_DELAYS.normal;
+      timer.current = window.setTimeout(() => advanceLiveMatch(liveMatch.minute + 1), Math.max(wait, hadEv ? d.event : d.quiet));
+      return () => { if (timer.current) window.clearTimeout(timer.current); };
+    }
     if (liveMatch.minute === 45 && htShown.current !== liveMatch.id) {
       htShown.current = liveMatch.id;
-      setAuto(false);
+      pauseAuto();
       return;
     }
     if (liveMatch.minute === 90 && liveMatch.endMinute === 120 && etShown.current !== liveMatch.id) {
       etShown.current = liveMatch.id;
-      setAuto(false);
+      pauseAuto();
       return;
     }
     const hadNewEvent = liveMatch.events.length > lastEventCount.current;
@@ -85,7 +114,7 @@ export default function LiveMatchPage() {
     lastEventCount.current = liveMatch.events.length;
     // Pausa automática en jugadas clave para poder reaccionar
     if (pauseKey && fresh.some((e) => e.type === "goal" || e.type === "injury" || (e.type === "card" && /ROJA|expuls/i.test(e.text)))) {
-      setAuto(false);
+      pauseAuto();
       return;
     }
     const delays = SPEED_DELAYS[speed];
@@ -93,10 +122,10 @@ export default function LiveMatchPage() {
     timer.current = window.setTimeout(() => advanceLiveMatch(liveMatch.minute + 1), delay);
     return () => { if (timer.current) window.clearTimeout(timer.current); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [auto, liveMatch, advanceLiveMatch, speed, pauseKey]);
+  }, [auto, liveMatch, advanceLiveMatch, speed, pauseKey, realtime, pvpBreakUntil]);
 
   useEffect(() => {
-    if (liveMatch?.finished) setAuto(false);
+    if (liveMatch?.finished) pauseAuto();
   }, [liveMatch?.finished]);
 
   // Hinchada: el navegador exige un toque del usuario para sonar, así que se activa con el botón o el primer toque
@@ -286,9 +315,9 @@ export default function LiveMatchPage() {
                   className={`flex items-center gap-1 rounded-lg border px-2 py-1.5 text-[11px] font-semibold ${sound ? "border-turf-500/40 bg-turf-500/15 text-turf-300" : "border-white/10 bg-white/4 text-white/50"}`}>
             {sound ? <Volume2 size={13} /> : <VolumeX size={13} />} Hinchada
           </button>
-          {!liveMatch.finished && isGuest ? (
+          {!liveMatch.finished && realtime ? (
             <p className="px-2 text-center text-xs text-white/50">
-              Partido en vivo con otro manager: el anfitrión controla el ritmo. Vos podés hacer cambios e instrucciones cuando quieras.
+              Partido en tiempo real contra otro manager: el reloj no se detiene. Podés hacer cambios e instrucciones cuando quieras. Solo hay un descanso de 30 segundos en el entretiempo.
             </p>
           ) : !liveMatch.finished ? (
             <>
@@ -305,10 +334,10 @@ export default function LiveMatchPage() {
                   </button>
                 ))}
               </div>
-              <Button size="sm" variant="outline" onClick={() => { setAuto(false); advanceLiveMatch(liveMatch.minute + 5); }}>
+              <Button size="sm" variant="outline" onClick={() => { pauseAuto(); advanceLiveMatch(liveMatch.minute + 5); }}>
                 <ChevronsRight size={14} /> +5 min
               </Button>
-              <Button size="sm" variant="outline" onClick={() => { setAuto(false); advanceLiveMatch(liveMatch.minute < 45 ? 45 : (liveMatch.endMinute ?? 90)); }}>
+              <Button size="sm" variant="outline" onClick={() => { pauseAuto(); advanceLiveMatch(liveMatch.minute < 45 ? 45 : (liveMatch.endMinute ?? 90)); }}>
                 <Timer size={14} /> {liveMatch.minute < 45 ? "Al descanso" : liveMatch.minute >= 90 ? "Al final de la prórroga" : "Al final"}
               </Button>
             </>
@@ -332,7 +361,10 @@ export default function LiveMatchPage() {
           ["Faltas", mine.fouls, theirs.fouls],
         ];
         return (
-          <Card title="Descanso · resumen del primer tiempo" subtitle="Hacé cambios e instrucciones y tocá Reanudar">
+          <Card
+            title="Descanso · resumen del primer tiempo"
+            subtitle={realtime ? (breakLeft > 0 ? `La segunda parte empieza en ${breakLeft} s` : "Empieza la segunda parte…") : "Hacé cambios e instrucciones y tocá Reanudar"}
+          >
             <div className="space-y-1.5">
               {rows.map(([label, a, b]) => (
                 <div key={label} className="grid grid-cols-[3rem_1fr_3rem] items-center gap-2 text-sm">
@@ -342,6 +374,21 @@ export default function LiveMatchPage() {
                 </div>
               ))}
               <p className="pt-1 text-center text-[11px] text-white/40">Nosotros · Rival</p>
+              {realtime && breakLeft > 0 && (
+                <div className="h-1.5 overflow-hidden rounded-full bg-white/10">
+                  <div className="h-full bg-amber-400 transition-all" style={{ width: `${(breakLeft / 30) * 100}%` }} />
+                </div>
+              )}
+              <div className="mt-3 space-y-1.5 border-t border-white/8 pt-3">
+                <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-white/45"><Megaphone size={12} /> Tu ayudante de entrenador</p>
+                {halftimeAdvice(liveMatch).map((a, i) => (
+                  <p key={i} className={`rounded-lg px-3 py-2 text-xs ${
+                    a.tone === "bad" ? "bg-rose-500/10 text-rose-300" :
+                    a.tone === "warn" ? "bg-amber-500/10 text-amber-300" : "bg-emerald-500/10 text-emerald-300"}`}>
+                    {a.text}
+                  </p>
+                ))}
+              </div>
             </div>
           </Card>
         );
@@ -353,7 +400,7 @@ export default function LiveMatchPage() {
         onPlayerTap={(id) => {
           if (liveMatch.finished) return;
           if (subsLeft <= 0) { setMsg({ text: "No te quedan cambios.", ok: false }); return; }
-          setAuto(false);
+          pauseAuto();
           setSubOut(id);
         }}
       />
@@ -362,7 +409,7 @@ export default function LiveMatchPage() {
           <span>Tocá a uno de tus jugadores en el campo para cambiarlo.</span>
           {(liveMatch.plays ?? []).some((p) => p.outcome === "goal") && (
             <button
-              onClick={() => { setAuto(false); setReplayKey((k) => k + 1); }}
+              onClick={() => { pauseAuto(); setReplayKey((k) => k + 1); }}
               className="shrink-0 rounded-lg bg-white/10 px-2.5 py-1.5 font-semibold text-white/70 hover:bg-white/20"
             >
               Repetir último gol
@@ -449,7 +496,7 @@ export default function LiveMatchPage() {
                 <PlayerRow key={s.player.id} s={s}
                   action={
                     !liveMatch.finished && subsLeft > 0 ? (
-                      <button onClick={() => { setAuto(false); setSubOut(s.player.id); }}
+                      <button onClick={() => { pauseAuto(); setSubOut(s.player.id); }}
                               className="shrink-0 rounded-md bg-white/10 px-1.5 py-1 text-[10px] font-semibold hover:bg-white/20">
                         <ArrowRightLeft size={11} />
                       </button>
@@ -507,7 +554,7 @@ export default function LiveMatchPage() {
                   </div>
                 </div>
               ))}
-              <label className="flex items-center gap-2 text-[11px] text-white/50">
+              <label className={`flex items-center gap-2 text-[11px] text-white/50 ${realtime ? "hidden" : ""}`}>
                 <input type="checkbox" checked={pauseKey} onChange={(e) => setPauseKey(e.target.checked)} />
                 Pausar automáticamente en goles, lesiones y rojas
               </label>
@@ -580,14 +627,16 @@ export default function LiveMatchPage() {
             <Card>
               <div className="flex flex-wrap items-center gap-3">
                 <p className="min-w-0 flex-1 text-xs text-white/45">
-                  ¿Prefieres no dirigir? Puedes saltar al final y confirmar el resultado.
+                  {realtime ? "Si abandonás, el rival se queda sin partido: usalo solo si no podés seguir." : "¿Prefieres no dirigir? Puedes saltar al final y confirmar el resultado."}
                 </p>
                 <Button variant="ghost" size="sm" onClick={() => { abandonLiveMatch(); navigate("/liga"); }}>
                   Abandonar
                 </Button>
-                <Button variant="outline" size="sm" onClick={() => { setAuto(false); advanceLiveMatch(120); }}>
-                  <Zap size={13} /> Terminar ya
-                </Button>
+                {!realtime && (
+                  <Button variant="outline" size="sm" onClick={() => { pauseAuto(); advanceLiveMatch(120); }}>
+                    <Zap size={13} /> Terminar ya
+                  </Button>
+                )}
               </div>
             </Card>
           )}

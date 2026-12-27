@@ -595,6 +595,8 @@ export interface LiveChatMsg {
 export const QUICK_CHAT = ["¡Buen gol! 👏", "¡Qué suerte! 😅", "¡Vamos! 💪", "Buen partido 🤝", "Revancha 🔁", "😂", "¡Ojo con la defensa! 🛡️", "¡Gracias por jugar!"];
 
 export interface LiveSession {
+  /** Hora (ms) en que termina el descanso de 30 s del entretiempo */
+  breakUntil?: number;
   /** Chat rápido entre los dos managers */
   chat?: LiveChatMsg[];
   /** ELO de cada manager al abrir la sala (para puntuar el partido) */

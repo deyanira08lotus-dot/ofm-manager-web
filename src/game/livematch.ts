@@ -910,6 +910,72 @@ export function dugoutAdvice(state: LiveMatchState): LiveAdvice[] {
   return out.slice(0, 4);
 }
 
+/** Consejos del segundo entrenador en el descanso: dónde atacar, quién puede marcar diferencia y qué cambio hacer */
+export function halftimeAdvice(state: LiveMatchState, side?: Side): LiveAdvice[] {
+  const us = side ?? viewSideOf(state);
+  const foe: Side = us === "home" ? "away" : "home";
+  const out: LiveAdvice[] = [];
+  const mine = onPitchPlayers(state, us);
+  const theirs = onPitchPlayers(state, foe);
+  const tactics = state.teams[us].tactics;
+  const diff = state.goals[us] - state.goals[foe];
+
+  // 1. Por dónde atacar: la zona donde la defensa rival es más floja
+  const flanks = theirs.filter((s) => ["LB", "RB"].includes(s.player.position));
+  const centre = theirs.filter((s) => ["CB", "DM"].includes(s.player.position));
+  const avg = (l: LivePlayerState[]) => (l.length ? l.reduce((a, s) => a + effective(s.player, s.fatigue), 0) / l.length : 60);
+  const weakFlank = [...flanks].sort((a, b) => effective(a.player, a.fatigue) - effective(b.player, b.fatigue))[0];
+  const zone = tactics.attackZone ?? "Mixto";
+  if (flanks.length && avg(flanks) + 1.5 < avg(centre)) {
+    out.push({
+      text: `Por la banda de ${weakFlank.player.name} el rival es más débil${zone !== "Bandas" ? ": cambiá la zona de ataque a «Bandas»." : ": seguí atacando por las bandas."}`,
+      tone: "good",
+    });
+  } else if (centre.length) {
+    const weakC = [...centre].sort((a, b) => effective(a.player, a.fatigue) - effective(b.player, b.fatigue))[0];
+    out.push({
+      text: `Su zona central, con ${weakC.player.name}, se ve vulnerable${zone !== "Centro" ? ": probá la zona de ataque «Centro»." : ": seguí buscando por el centro."}`,
+      tone: "good",
+    });
+  }
+
+  // 2. Quién puede marcar la diferencia
+  const attackers = mine.filter((s) => ["ST", "LW", "RW", "AM", "CM"].includes(s.player.position) && conditionOf(s) >= 55);
+  const star = [...attackers].sort((a, b) =>
+    (effective(b.player, b.fatigue) + b.player.attributes.finishing * 0.25 + b.goals * 6) -
+    (effective(a.player, a.fatigue) + a.player.attributes.finishing * 0.25 + a.goals * 6))[0];
+  if (star) {
+    out.push({ text: `${star.player.name} está en buen momento (nivel ${Math.round(star.player.overall)}${star.goals ? `, ya marcó ${star.goals}` : ""}): buscalo más en el segundo tiempo.`, tone: "good" });
+  }
+  const bench = benchPlayers(state, us);
+  const joker = [...bench].filter((s) => groupOf(s.player) === "DEL" || groupOf(s.player) === "MED")
+    .sort((a, b) => b.player.overall - a.player.overall)[0];
+  if (joker && state.subsUsed[us] < MAX_SUBS) {
+    out.push({ text: `Desde el banquillo, ${joker.player.name} (nivel ${Math.round(joker.player.overall)}, ${Math.round(joker.player.fitness)}% de físico) puede aportar piernas frescas.`, tone: "good" });
+  }
+
+  // 3. Qué cambio hacer
+  const tired = [...mine].filter((s) => s.player.position !== "GK").sort((a, b) => conditionOf(a) - conditionOf(b))[0];
+  if (tired && conditionOf(tired) < 70 && state.subsUsed[us] < MAX_SUBS) {
+    const grp = groupOf(tired.player);
+    const rel = [...bench].filter((s) => groupOf(s.player) === grp).sort((a, b) => b.player.overall - a.player.overall)[0];
+    out.push({
+      text: `${tired.player.name} ya está al ${Math.round(conditionOf(tired))}% de condición${rel ? `: podés cambiarlo por ${rel.player.name}` : ""}.`,
+      tone: conditionOf(tired) < 55 ? "bad" : "warn",
+    });
+  }
+  const booked = mine.filter((s) => s.yellow === 1);
+  if (booked.length) out.push({ text: `${booked[0].player.name} tiene amarilla: cuidado con una expulsión.`, tone: "warn" });
+
+  // 4. Planteo general
+  if (diff < 0) out.push({ text: "Vamos perdiendo: subí la mentalidad y la presión para ir a buscarlo.", tone: "warn" });
+  else if (diff > 0) out.push({ text: "Ganamos al descanso: cerrá espacios con línea baja y contraataque para sostenerlo.", tone: "good" });
+  else if (state.stats[us].shots + 2 < state.stats[foe].shots) out.push({ text: "El rival remata más que nosotros: hay que tener más el balón y subir el ritmo.", tone: "warn" });
+  else out.push({ text: "Partido parejo: un cambio inteligente puede inclinar la balanza.", tone: "good" });
+
+  return out.slice(0, 5);
+}
+
 export function momentumLabel(m: number): string {
   if (m >= 45) return "Dominio total";
   if (m >= 18) return "Llevamos la iniciativa";

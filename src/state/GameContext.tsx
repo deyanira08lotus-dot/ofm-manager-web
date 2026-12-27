@@ -215,6 +215,8 @@ interface GameState {
   myRating: FriendlyRating | null;
   /** Chat rápido del partido en vivo entre dos managers */
   pvpChat: LiveChatMsg[];
+  /** Fin (ms) del descanso del entretiempo en un partido entre dos managers; 0 = sin descanso */
+  pvpBreakUntil: number;
   pvpSide: "home" | "away" | null;
   sendPvpChat(text: string): string | null;
   loadTopRatings(): Promise<FriendlyRating[]>;
@@ -235,6 +237,7 @@ interface PvpRef {
   minute: number;
   seq: number;
   challengeId?: string;
+  breakDone?: boolean;
 }
 
 /** Cantidad de mensajes de chat ya vistos (para no repintar sin cambios) */
@@ -294,6 +297,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
   const [challengesIn, setChallengesIn] = useState<FriendlyChallenge[]>([]);
   const [myRating, setMyRating] = useState<FriendlyRating | null>(null);
   const [pvpChat, setPvpChat] = useState<LiveChatMsg[]>([]);
+  const [pvpBreakUntil, setPvpBreakUntil] = useState(0);
   const [challengesOut, setChallengesOut] = useState<FriendlyChallenge[]>([]);
   const [pvpWaiting, setPvpWaiting] = useState<{ challengeId: string; rivalName: string } | null>(null);
   const [pvpId, setPvpId] = useState<string | null>(null);
@@ -681,7 +685,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
 
   // Sincronización del partido en vivo entre dos managers
   useEffect(() => {
-    if (!pvpId) { chatLen.current = 0; setPvpChat([]); return; }
+    if (!pvpId) { chatLen.current = 0; setPvpChat([]); setPvpBreakUntil(0); return; }
     let busy = false;
     const tick = async () => {
       const p = pvp.current;
@@ -691,6 +695,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
         const sess = await backend.getLiveSession(p.id).catch(() => null);
         if (!sess) return;
         if ((sess.chat?.length ?? 0) !== chatLen.current) { chatLen.current = sess.chat?.length ?? 0; setPvpChat(sess.chat ?? []); }
+        if (p.role === "guest") setPvpBreakUntil((prev) => ((sess.breakUntil ?? 0) !== prev ? (sess.breakUntil ?? 0) : prev));
         let changed = false;
         const known = new Set(p.actions.map((a) => a.id));
         for (const a of sess.actions ?? []) {
@@ -1362,6 +1367,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       challengesOut,
       myRating,
       pvpChat,
+      pvpBreakUntil,
       pvpSide: pvp.current?.mySide ?? null,
       sendPvpChat(text) {
         const p = pvp.current;
@@ -1796,8 +1802,15 @@ export function GameProvider({ children }: { children: ReactNode }) {
           if (p.role !== "host" || !p.fresh) return;
           p.minute = Math.min(120, Math.max(p.minute, toMinute));
           const nextSt = replayLive(p.fresh, p.actions, p.minute);
+          const patch: Partial<LiveSession> = { minute: Math.min(p.minute, nextSt.minute), status: nextSt.finished ? "finished" : "live" };
+          // Entretiempo: 30 segundos de descanso para los dos managers
+          if (!p.breakDone && nextSt.minute >= 45 && !nextSt.finished) {
+            p.breakDone = true;
+            patch.breakUntil = Date.now() + 30000;
+            setPvpBreakUntil(patch.breakUntil);
+          }
           setLiveMatch(nextSt);
-          backend.patchLiveSession(p.id, { minute: Math.min(p.minute, nextSt.minute), status: nextSt.finished ? "finished" : "live" }).catch(() => {});
+          backend.patchLiveSession(p.id, patch).catch(() => {});
           return;
         }
         setLiveMatch((prev) => (prev ? advanceLive(prev, toMinute).state : prev));
@@ -2026,7 +2039,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
     [
       ready, user, profile, club, players, rawPlayers, staff, news, rankings, league, market,
       academy, draft, staffMarket, staffEffects, national, fame, achievements, seasonHistory,
-      integrity, lastSeasonSummary, competitions, world, offersIn, offersOut, challengesIn, challengesOut, myRating, pvpChat, pvpWaiting, openSessions, managerStats,
+      integrity, lastSeasonSummary, competitions, world, offersIn, offersOut, challengesIn, challengesOut, myRating, pvpChat, pvpBreakUntil, pvpWaiting, openSessions, managerStats,
       notifications, notifPrefs, scouting, dressingRoom, chemistry, concerns, liveMatch,
       matches, lastMatch, loadingClub, simulating, error, coachLevel, loadEverything,
     ]
