@@ -27,7 +27,7 @@ export function Card({
           {action}
         </header>
       )}
-      <div className={cn(dense ? "p-0" : "p-4")}>{children}</div>
+      <div className={cn(dense ? "overflow-x-auto p-0" : "p-4")}>{children}</div>
     </section>
   );
 }

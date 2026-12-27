@@ -371,6 +371,23 @@ export function startFacilityUpgrade(club: Club, key: string): { club: Club; err
   return { club: next };
 }
 
+export interface PricePoint { price: number; occupancy: number; total: number; }
+
+/** Curva de ingresos por partido según el precio de la entrada (mismo modelo que la taquilla real, sin azar) */
+export function ticketPriceCurve(club: Club, rivalRating = 55): { points: PricePoint[]; best: PricePoint; fair: PricePoint } {
+  const fairP = fairTicketPrice(club);
+  const eval1 = (price: number): PricePoint => {
+    const probe: Club = { ...club, stadium: { ...club.stadium, ticketPrice: price } };
+    // semilla fija: la comparación entre precios no depende del azar del partido
+    const inc = matchdayIncome(probe, { rivalRating, seed: "price-curve" });
+    return { price, occupancy: inc.occupancy, total: inc.total };
+  };
+  const points: PricePoint[] = [];
+  for (let p = 6; p <= Math.min(150, Math.round(fairP * 3)); p += 2) points.push(eval1(p));
+  const best = points.reduce((a, b) => (b.total > a.total ? b : a), points[0]);
+  return { points, best, fair: eval1(fairP) };
+}
+
 export function setTicketPrice(club: Club, price: number): Club {
   const next: Club = JSON.parse(JSON.stringify(club));
   const clamped = Math.max(5, Math.min(150, Math.round(price)));

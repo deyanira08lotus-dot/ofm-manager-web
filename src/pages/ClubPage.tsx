@@ -9,7 +9,7 @@ import { money, num } from "@/game/format";
 import { FACILITIES } from "@/game/data/traits";
 import {
   facilityBenefit, facilityUpgradeCost, facilityUpgradeDays, facilityUpkeep, fairTicketPrice,
-  matchdayIncome, SEATS_PER_STAND_LEVEL,
+  matchdayIncome, SEATS_PER_STAND_LEVEL, ticketPriceCurve,
 } from "@/game/economy";
 import { countryFlag, countryName } from "@/game/data/countries";
 import { formatGameDate, realTimeUntil } from "@/game/time";
@@ -23,7 +23,7 @@ const TABS = [
 ];
 
 export default function ClubPage() {
-  const { club, players, staff, upgradeFacility } = useGame();
+  const { club, players, staff, upgradeFacility, setTicketPrice } = useGame();
   const [tab, setTab] = useState("resumen");
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -31,6 +31,7 @@ export default function ClubPage() {
 
   const wages = players.reduce((s, p) => s + p.contract.wage, 0);
   const staffWages = staff.reduce((s, m) => s + m.wage, 0);
+  const curve = ticketPriceCurve(club, 55);
   const gate = matchdayIncome(club, { rivalRating: 55, seed: `${club.id}:preview` });
 
   async function startWork(key: string) {
@@ -97,6 +98,29 @@ export default function ClubPage() {
                 <div className="flex items-center justify-between rounded-xl border border-white/8 bg-ink-900/50 px-3 py-2.5 text-xs">
                   <span className="text-white/45">Ampliación de gradas</span>
                   <span className="font-semibold">+{num(SEATS_PER_STAND_LEVEL)} plazas por nivel</span>
+                </div>
+                <div className="rounded-xl border border-white/8 bg-ink-900/50 p-3 text-xs">
+                  <p className="mb-2 font-semibold text-white/70">Simulador de precio de entradas</p>
+                  <div className="grid grid-cols-3 gap-2 text-center">
+                    {([
+                      ["Popular", Math.max(6, Math.round(curve.fair.price * 0.7))],
+                      ["Justo", curve.fair.price],
+                      ["Óptimo", curve.best.price],
+                    ] as const).map(([label, price]) => {
+                      const pt = curve.points.find((x) => x.price === price) ?? curve.points.reduce((a, b) => (Math.abs(b.price - price) < Math.abs(a.price - price) ? b : a));
+                      const on = club.stadium.ticketPrice === pt.price;
+                      return (
+                        <button key={label} onClick={() => setTicketPrice(pt.price)}
+                                className={`rounded-lg border px-1 py-2 transition ${on ? "border-turf-500/60 bg-turf-500/10" : "border-white/10 hover:bg-white/5"}`}>
+                          <p className="text-[10px] uppercase tracking-wider text-white/40">{label}</p>
+                          <p className="text-sm font-black">{money(pt.price, { compact: false })}</p>
+                          <p className="text-[10px] text-white/45">{pt.occupancy}% aforo</p>
+                          <p className="text-[10px] text-emerald-300">{money(pt.total)}/partido</p>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <p className="mt-2 text-[10px] text-white/35">Un precio por encima del justo da más caja, pero enfría a la afición. Uno bajo la contenta.</p>
                 </div>
                 <Button variant="outline" className="w-full" onClick={() => navigate("/finanzas")}>
                   <Ticket size={14} /> Gestionar entradas y patrocinios
