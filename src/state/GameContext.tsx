@@ -163,7 +163,7 @@ interface GameState {
   toggleLoan(playerId: string): Promise<void>;
   acceptOffer(offerId: string): Promise<string | null>;
   rejectOffer(offerId: string): Promise<void>;
-  renewContract(playerId: string, wage: number, years: number): Promise<string | null>;
+  renewContract(playerId: string, wage: number, years: number, agentFee?: number): Promise<string | null>;
   /* FASES 5-6 */
   academy: AcademyState | null;
   draft: DraftState | null;
@@ -1607,12 +1607,21 @@ export function GameProvider({ children }: { children: ReactNode }) {
         await backend.saveMarket(next).catch(() => {});
       },
 
-      async renewContract(playerId, wage, years) {
+      async renewContract(playerId, wage, years, agentFee) {
         if (!club || !market) return "Sin club";
         const base = rawPlayers.find((p) => p.id === playerId);
         if (!base) return "Jugador no encontrado.";
         const res = applyRenewal(market, club, base, wage, years);
         if (res.error) return res.error;
+        if (agentFee && agentFee > 0) {
+          if (club.finances.balance < agentFee + wage * 8) return "No tienes caja para pagar la comisión del agente.";
+          const paid = { ...club, finances: { ...club.finances, balance: club.finances.balance - agentFee, ledger: [
+            { date: gameNow().toISOString(), concept: `Comisión de agente: ${base.name}`, amount: agentFee, type: "out" as const },
+            ...club.finances.ledger,
+          ].slice(0, 40) }, updatedAt: Date.now() };
+          setClub(paid);
+          backend.saveClub(paid).catch(() => {});
+        }
         setMarket(res.market);
         setRawPlayers((prev) => prev.map((p) => (p.id === playerId ? res.player : p)));
         await Promise.all([backend.savePlayer(res.player), backend.saveMarket(res.market)]);

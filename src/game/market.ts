@@ -806,6 +806,43 @@ export function renewalDemand(player: Player, club: Club): { wage: number; years
   return { wage, years, accepts };
 }
 
+/* ------------------------------------------------------------------ */
+/* Agentes de jugadores                                                */
+/* ------------------------------------------------------------------ */
+
+export interface Agent {
+  id: "duro" | "flexible" | "amigo";
+  name: string;
+  label: string;
+  /** Comisión sobre un año de sueldo (fracción) */
+  commission: number;
+  /** Rebaja esperada del sueldo si la negociación sale bien */
+  discount: number;
+  /** Probabilidad de éxito */
+  chance: number;
+}
+
+const AGENT_NAMES = ["Marcelo Vidal", "Irene Solano", "Dario Ferrer", "Paula Cordero", "Ramiro Acosta", "Lucía Barrio"];
+
+export const AGENTS: Agent[] = [
+  { id: "duro", name: "", label: "Agente duro", commission: 0.02, discount: 0.04, chance: 0.7 },
+  { id: "flexible", name: "", label: "Agente flexible", commission: 0.05, discount: 0.09, chance: 0.82 },
+  { id: "amigo", name: "", label: "Agente de confianza", commission: 0.08, discount: 0.12, chance: 0.92 },
+];
+
+export function agentsFor(player: Player): Agent[] {
+  const rng = new Rng(`agent:${player.id}`);
+  return AGENTS.map((a) => ({ ...a, name: rng.pick(AGENT_NAMES) }));
+}
+
+/** Resultado determinista de negociar con un agente (si falla, el sueldo sube un poco) */
+export function negotiateWithAgent(player: Player, agent: Agent, wage: number): { wage: number; fee: number; ok: boolean } {
+  const rng = new Rng(`agent:${player.id}:${agent.id}:${player.contract.expires}`);
+  const ok = rng.chance(agent.chance);
+  const newWage = Math.max(400, Math.round((ok ? wage * (1 - agent.discount) : wage * 1.03) / 50) * 50);
+  return { wage: newWage, fee: Math.round(newWage * 52 * agent.commission / 1000) * 1000, ok };
+}
+
 export function applyRenewal(
   market: MarketState,
   club: Club,

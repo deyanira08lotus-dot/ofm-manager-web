@@ -2,7 +2,7 @@
  * src/pages/MarketPage.tsx — Mercado de fichajes (FASE 4).
  * Escaparate con búsqueda avanzada, negociación, ventas, cesiones y renovaciones.
  */
-import { isWinterWindow } from "@/game/market";
+import { isWinterWindow, agentsFor, negotiateWithAgent } from "@/game/market";
 import { useEffect, useMemo, useState } from "react";
 import {
   ArrowRightLeft, Check, Filter, Handshake, Inbox, Loader2, Search, SlidersHorizontal, Tag, TrendingUp, X,
@@ -46,6 +46,7 @@ export default function MarketPage() {
     acceptOffer, rejectOffer, renewContract, answerRumor, swapPlayer,
   } = useGame();
   const [swapId, setSwapId] = useState("");
+  const [agentId, setAgentId] = useState<"" | "duro" | "flexible" | "amigo">("");
 
   const [tab, setTab] = useState<"buscar" | "ofertas" | "rumores" | "vender" | "historial">("buscar");
   const [f, setF] = useState<MarketFilters>(DEFAULT_FILTERS);
@@ -734,12 +735,40 @@ export default function MarketPage() {
                 </p>
               )}
             </div>
+            {(() => {
+              const ags = agentsFor(renewPlayer);
+              const sel = ags.find((a) => a.id === agentId);
+              const deal = sel ? negotiateWithAgent(renewPlayer, sel, renewDemand.wage) : null;
+              return (
+                <div className="rounded-xl border border-white/10 p-3 text-xs">
+                  <p className="mb-2 font-semibold text-white/70">🤝 Negociar con un agente (opcional)</p>
+                  <div className="grid grid-cols-3 gap-2">
+                    {ags.map((a) => (
+                      <button key={a.id} onClick={() => setAgentId(agentId === a.id ? "" : a.id)}
+                              className={`rounded-lg border px-1 py-2 text-center ${agentId === a.id ? "border-turf-500/60 bg-turf-500/10" : "border-white/10"}`}>
+                        <p className="text-[10px] font-bold">{a.label}</p>
+                        <p className="text-[10px] text-white/45">{a.name}</p>
+                        <p className="text-[10px] text-white/45">cobra {Math.round(a.commission * 100)}% · éxito {Math.round(a.chance * 100)}%</p>
+                      </button>
+                    ))}
+                  </div>
+                  {deal && (
+                    <p className={`mt-2 ${deal.ok ? "text-turf-300" : "text-amber-600"}`}>
+                      {deal.ok ? "Logra rebajar el sueldo" : "La negociación sale mal y el sueldo sube un poco"}: {money(deal.wage)}/sem. Comisión: {money(deal.fee)}.
+                    </p>
+                  )}
+                </div>
+              );
+            })()}
             <div className="flex gap-2">
               <Button className="flex-1" disabled={busy}
                       onClick={async () => {
                         setBusy(true);
                         try {
-                          const err = await renewContract(renewPlayer.id, renewDemand.wage, renewDemand.years);
+                          const sel = agentsFor(renewPlayer).find((a) => a.id === agentId);
+                          const deal = sel ? negotiateWithAgent(renewPlayer, sel, renewDemand.wage) : null;
+                          const err = await renewContract(renewPlayer.id, deal ? deal.wage : renewDemand.wage, renewDemand.years, deal?.fee);
+                          setAgentId("");
                           setMsg(err ? { text: err, ok: false } : { text: `${renewPlayer.name} renueva su contrato.`, ok: true });
                           setRenewTarget(null);
                         } finally { setBusy(false); }
