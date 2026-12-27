@@ -83,13 +83,18 @@ function buildSquad(state: LiveMatchState, side: Side, slotMap: Map<string, stri
   return out;
 }
 
-function MatchPitchInner({ state, speed = "normal" }: { state: LiveMatchState; speed?: Speed }) {
+function MatchPitchInner({
+  state, speed = "normal", onPlayerTap, selectedId = null, replayKey = 0,
+}: {
+  state: LiveMatchState; speed?: Speed; onPlayerTap?: (id: string) => void; selectedId?: string | null; replayKey?: number;
+}) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const engineRef = useRef<PitchEngine | null>(null);
   const slotMaps = useRef<Record<Side, Map<string, string>>>({ home: new Map(), away: new Map() });
   const lastPlays = useRef(0);
   const lastEvents = useRef(0);
   const matchId = useRef<string>("");
+  const lastReplay = useRef(0);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -155,13 +160,41 @@ function MatchPitchInner({ state, speed = "normal" }: { state: LiveMatchState; s
     }
   }, [state, speed]);
 
+  useEffect(() => { engineRef.current?.setSelected(selectedId); }, [selectedId]);
+
+  // Repetición del último gol
+  useEffect(() => {
+    const eng = engineRef.current;
+    if (!eng || replayKey === lastReplay.current) return;
+    lastReplay.current = replayKey;
+    const plays = state.plays ?? [];
+    const g = [...plays].reverse().find((p) => p.outcome === "goal");
+    if (!g) return;
+    eng.play(
+      {
+        side: g.side, route: g.route, outcome: "goal", shooterId: g.shooterId, assisterId: g.assisterId,
+        label: `Repetición · ${state.teams[g.side].short}`, seed: hash(`${state.id}:${g.minute}:replay`),
+      },
+      PLAY_MS.slow
+    );
+  }, [replayKey, state]);
+
   return (
     <div className="mx-auto w-full max-w-[440px] overflow-hidden rounded-2xl border border-white/10 bg-[#0b1d12] shadow-lg">
-      <canvas ref={canvasRef} className="block w-full" />
+      <canvas
+        ref={canvasRef}
+        className="block w-full"
+        onClick={(e) => {
+          if (!onPlayerTap || !engineRef.current) return;
+          const r = e.currentTarget.getBoundingClientRect();
+          const id = engineRef.current.hit(e.clientX - r.left, e.clientY - r.top);
+          if (id) onPlayerTap(id);
+        }}
+      />
     </div>
   );
 }
 
-export function MatchPitch(props: { state: LiveMatchState; speed?: Speed }) {
+export function MatchPitch(props: { state: LiveMatchState; speed?: Speed; onPlayerTap?: (id: string) => void; selectedId?: string | null; replayKey?: number }) {
   return <MatchPitchInner {...props} />;
 }

@@ -142,6 +142,24 @@ export class PitchEngine {
   private flash: { side: Side; until: number } | null = null;
   private net: { side: Side; until: number } | null = null;
   public onGoal: (() => void) | null = null;
+  private selectedId: string | null = null;
+
+  setSelected(id: string | null) { this.selectedId = id; }
+
+  /** Jugador del equipo de abajo (el del usuario) más cercano al punto tocado, en px CSS */
+  hit(cssX: number, cssY: number): string | null {
+    if (!this.cssW) return null;
+    const x = (cssX / this.cssW) * W;
+    const y = (cssY / this.cssH) * H;
+    let best: string | null = null;
+    let bd = 5.5;
+    for (const p of this.players.values()) {
+      if (p.side !== this.bottom) continue;
+      const d = Math.hypot(p.x - x, p.y - y);
+      if (d < bd) { bd = d; best = p.id; }
+    }
+    return best;
+  }
 
   constructor(private canvas: HTMLCanvasElement) {
     const c = canvas.getContext("2d");
@@ -621,6 +639,17 @@ export class PitchEngine {
     }
 
     for (const p of list) this.drawPlayer(g, p, R);
+    if (this.selectedId) {
+      const sp = this.players.get(this.selectedId);
+      if (sp) {
+        const k = 0.6 + 0.4 * Math.sin(this.now / 140);
+        g.strokeStyle = `rgba(250,204,21,${k})`;
+        g.lineWidth = 0.6;
+        g.setLineDash([1.2, 0.9]);
+        g.beginPath(); g.arc(sp.x, sp.y, R + 1.6, 0, Math.PI * 2); g.stroke();
+        g.setLineDash([]);
+      }
+    }
 
     // balón
     {

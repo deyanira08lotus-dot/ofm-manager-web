@@ -29,6 +29,8 @@ export default function LiveMatchPage() {
   const [auto, setAuto] = useState(false);
   const [speed, setSpeed] = useState<"slow" | "normal" | "fast">("normal");
   const [pauseKey, setPauseKey] = useState(true);
+  const [replayKey, setReplayKey] = useState(0);
+  const htShown = useRef<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null);
   const [subOut, setSubOut] = useState<string | null>(null);
@@ -57,6 +59,11 @@ export default function LiveMatchPage() {
   // disfrutarlo antes de seguir.
   useEffect(() => {
     if (!auto || !liveMatch || liveMatch.finished) return;
+    if (liveMatch.minute === 45 && htShown.current !== liveMatch.id) {
+      htShown.current = liveMatch.id;
+      setAuto(false);
+      return;
+    }
     const hadNewEvent = liveMatch.events.length > lastEventCount.current;
     const fresh = liveMatch.events.slice(lastEventCount.current);
     lastEventCount.current = liveMatch.events.length;
@@ -231,7 +238,55 @@ export default function LiveMatchPage() {
       </div>
 
       {/* Campo visual */}
-      <MatchPitch state={liveMatch} speed={speed} />
+      {liveMatch.minute === 45 && !liveMatch.finished && (() => {
+        const mine = liveMatch.stats[us];
+        const theirs = liveMatch.stats[us === "home" ? "away" : "home"];
+        const rows: [string, number, number][] = [
+          ["Posesión %", mine.possession, theirs.possession],
+          ["Tiros", mine.shots, theirs.shots],
+          ["A puerta", mine.onTarget, theirs.onTarget],
+          ["Córners", mine.corners, theirs.corners],
+          ["Faltas", mine.fouls, theirs.fouls],
+        ];
+        return (
+          <Card title="Descanso · resumen del primer tiempo" subtitle="Hacé cambios e instrucciones y tocá Reanudar">
+            <div className="space-y-1.5">
+              {rows.map(([label, a, b]) => (
+                <div key={label} className="grid grid-cols-[3rem_1fr_3rem] items-center gap-2 text-sm">
+                  <span className="text-right font-bold tabular-nums">{a}</span>
+                  <span className="text-center text-[11px] uppercase tracking-wider text-white/40">{label}</span>
+                  <span className="font-bold tabular-nums">{b}</span>
+                </div>
+              ))}
+              <p className="pt-1 text-center text-[11px] text-white/40">Nosotros · Rival</p>
+            </div>
+          </Card>
+        );
+      })()}
+
+      <MatchPitch
+        state={liveMatch} speed={speed} replayKey={replayKey}
+        selectedId={subOut}
+        onPlayerTap={(id) => {
+          if (liveMatch.finished) return;
+          if (subsLeft <= 0) { setMsg({ text: "No te quedan cambios.", ok: false }); return; }
+          setAuto(false);
+          setSubOut(id);
+        }}
+      />
+      {!liveMatch.finished && (
+        <div className="flex items-center justify-between gap-2 text-[11px] text-white/40">
+          <span>Tocá a uno de tus jugadores en el campo para cambiarlo.</span>
+          {(liveMatch.plays ?? []).some((p) => p.outcome === "goal") && (
+            <button
+              onClick={() => { setAuto(false); setReplayKey((k) => k + 1); }}
+              className="shrink-0 rounded-lg bg-white/10 px-2.5 py-1.5 font-semibold text-white/70 hover:bg-white/20"
+            >
+              Repetir último gol
+            </button>
+          )}
+        </div>
+      )}
 
       {msg && (
         <p className={`rounded-xl border px-4 py-2 text-sm ${msg.ok ? "border-turf-500/40 bg-turf-500/10 text-turf-300" : "border-rose-500/30 bg-rose-500/10 text-rose-300"}`}>
