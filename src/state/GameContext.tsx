@@ -195,7 +195,9 @@ interface GameState {
   /* FASE 16 */
   liveMatch: LiveMatchState | null;
   startLiveMatch(): Promise<string | null>;
-  startLiveFriendly(opts?: { rivalId?: string; userHome?: boolean }): Promise<string | null>;
+  startLiveFriendly(opts?: { rivalId?: string; userHome?: boolean; scheduledId?: string }): Promise<string | null>;
+  scheduleFriendly(date: string, rivalId: string, userHome: boolean): Promise<string | null>;
+  cancelScheduledFriendly(id: string): Promise<void>;
   challengesIn: FriendlyChallenge[];
   challengesOut: FriendlyChallenge[];
   sendFriendlyChallenge(target: { clubId: string; clubName: string; uid: string }, fromHome: boolean): Promise<string | null>;
@@ -1529,8 +1531,33 @@ export function GameProvider({ children }: { children: ReactNode }) {
         return null;
       },
 
+      async scheduleFriendly(date, rivalId, userHome) {
+        if (!league) return "Sin datos";
+        if (date <= gameNow().toISOString().slice(0, 10)) return "Elegí un día futuro.";
+        const list = league.scheduledFriendlies ?? [];
+        if (list.some((f) => f.date === date)) return "Ya tenés un amistoso ese día.";
+        if (list.length >= 12) return "Máximo 12 amistosos programados.";
+        if (!league.clubs.some((c) => c.id === rivalId)) return "Rival no encontrado.";
+        const next: LeagueState = { ...league, scheduledFriendlies: [...list, { id: uid("sf"), date, rivalId, userHome }], updatedAt: Date.now() };
+        setLeague(next);
+        backend.saveLeague(next).catch((e) => console.warn("saveLeague (programar amistoso)", e));
+        return null;
+      },
+
+      async cancelScheduledFriendly(id) {
+        if (!league) return;
+        const next: LeagueState = { ...league, scheduledFriendlies: (league.scheduledFriendlies ?? []).filter((f) => f.id !== id), updatedAt: Date.now() };
+        setLeague(next);
+        backend.saveLeague(next).catch((e) => console.warn("saveLeague (cancelar amistoso)", e));
+      },
+
       async startLiveFriendly(opts) {
         if (!club || !league) return "Sin datos";
+        if (opts?.scheduledId) {
+          const next: LeagueState = { ...league, scheduledFriendlies: (league.scheduledFriendlies ?? []).filter((f) => f.id !== opts.scheduledId), updatedAt: Date.now() };
+          setLeague(next);
+          backend.saveLeague(next).catch((e) => console.warn("saveLeague (amistoso programado)", e));
+        }
         const rivals = league.clubs.filter((c) => !c.isUser);
         const rival = (opts?.rivalId ? rivals.find((c) => c.id === opts.rivalId) : undefined) ?? rivals[0];
         if (!rival) return "No hay rivales disponibles.";

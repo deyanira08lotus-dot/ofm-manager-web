@@ -67,8 +67,18 @@ export interface LeagueState {
   playerStats: Record<string, PlayerStatLine>;
   conditions: Record<string, PlayerCondition>;
   lastMatchId: string | null;
+  /** Amistosos programados por el usuario para días libres del calendario */
+  scheduledFriendlies?: ScheduledFriendly[];
   createdAt: number;
   updatedAt: number;
+}
+
+export interface ScheduledFriendly {
+  id: string;
+  /** Fecha del partido (YYYY-MM-DD, calendario del juego) */
+  date: string;
+  rivalId: string;
+  userHome: boolean;
 }
 
 const PREFIX = ["Atlético", "Real", "Sporting", "Unión", "Racing", "Deportivo", "Club", "FC", "Olímpico", "Nacional"];

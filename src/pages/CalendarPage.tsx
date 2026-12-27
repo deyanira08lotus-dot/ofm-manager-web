@@ -44,7 +44,7 @@ function dateKey(iso: string): string {
 
 export default function CalendarPage() {
   const {
-    club, world, competitions, league, playFriendlyMatch, startLiveFriendly, simulating, user,
+    club, world, competitions, league, playFriendlyMatch, startLiveFriendly, scheduleFriendly, cancelScheduledFriendly, simulating, user,
     challengesIn, challengesOut, sendFriendlyChallenge, respondFriendlyChallenge, startLiveChallenge, refreshChallenges,
   } = useGame();
   const humans = useMemo(
@@ -134,8 +134,26 @@ export default function CalendarPage() {
       }
     }
 
+    for (const sf of league?.scheduledFriendlies ?? []) {
+      const rv = league?.clubs.find((c) => c.id === sf.rivalId);
+      push(sf.date, {
+        id: sf.id,
+        date: `${sf.date}T12:00:00.000Z`,
+        label: "Amistoso",
+        badgeClass: "border-violet-500/40 bg-violet-500/10 text-violet-300",
+        dotClass: "bg-violet-400",
+        opponentName: rv?.name ?? "Rival",
+        isHome: sf.userHome,
+        played: false,
+        homeGoals: null,
+        awayGoals: null,
+        playable: sf.date <= today,
+        onClick: () => setSelectedDate(sf.date),
+      });
+    }
+
     return map;
-  }, [world, competitions, club]);
+  }, [world, competitions, club, league, today]);
 
   if (!club) {
     return (
@@ -289,6 +307,71 @@ export default function CalendarPage() {
         )}
       </Card>
 
+      {(() => {
+        const sched = (league?.scheduledFriendlies ?? []).find((f) => f.date === selectedDate);
+        const official = selectedEvents.filter((e) => e.label !== "Amistoso");
+        const rv = sched ? league?.clubs.find((c) => c.id === sched.rivalId) : undefined;
+        if (sched) {
+          return (
+            <Card dense title="Amistoso programado" subtitle={`${sched.userHome ? "Local" : "Visitante"} vs ${rv?.name ?? "Rival"}`}>
+              <div className="space-y-2 px-4 pb-4">
+                {friendlyMsg && <p className="text-xs text-rose-400">{friendlyMsg}</p>}
+                {sched.date <= today ? (
+                  <Button
+                    onClick={async () => {
+                      setFriendlyMsg(null);
+                      const err = await startLiveFriendly({ rivalId: sched.rivalId, userHome: sched.userHome, scheduledId: sched.id });
+                      if (err) setFriendlyMsg(err); else navigate("/directo");
+                    }}
+                  >
+                    Jugar ahora en directo
+                  </Button>
+                ) : (
+                  <p className="text-xs text-white/50">Se podrá jugar cuando llegue ese día.</p>
+                )}
+                <Button variant="ghost" onClick={() => cancelScheduledFriendly(sched.id)}>Cancelar amistoso</Button>
+              </div>
+            </Card>
+          );
+        }
+        if (selectedDate > today) {
+          return (
+            <Card dense title="Programar amistoso" subtitle={official.length ? "Ese día ya tenés partido oficial" : "Día libre: elegí rival y condición"}>
+              {official.length === 0 && rivals.length > 0 && (
+                <div className="space-y-3 px-4 pb-4">
+                  <label className="block text-xs text-white/50">
+                    Rival
+                    <select
+                      value={rivalId || rivals[0].id}
+                      onChange={(e) => setRivalId(e.target.value)}
+                      className="mt-1 w-full rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-sm text-white/85"
+                    >
+                      {rivals.map((r) => (<option key={r.id} value={r.id}>{r.name} · {r.rating}</option>))}
+                    </select>
+                  </label>
+                  <div className="grid grid-cols-2 gap-2">
+                    {[{ label: "Local", value: true }, { label: "Visitante", value: false }].map((o) => (
+                      <button
+                        key={o.label}
+                        onClick={() => setUserHome(o.value)}
+                        className={`rounded-lg border px-3 py-2 text-sm font-semibold ${userHome === o.value ? "border-emerald-500/50 bg-emerald-500/15 text-emerald-300" : "border-white/10 bg-white/5 text-white/60"}`}
+                      >
+                        {o.label}
+                      </button>
+                    ))}
+                  </div>
+                  {friendlyMsg && <p className="text-xs text-rose-400">{friendlyMsg}</p>}
+                  <Button onClick={async () => setFriendlyMsg(await scheduleFriendly(selectedDate, rivalId || rivals[0].id, userHome))}>
+                    Programar amistoso
+                  </Button>
+                </div>
+              )}
+            </Card>
+          );
+        }
+        return null;
+      })()}
+
       <Card
         dense
         title="Amistoso"
@@ -297,7 +380,7 @@ export default function CalendarPage() {
             ? "Elegí rival y si jugás de local o visitante"
             : selectedDate < today
             ? "Ese día ya pasó"
-            : "Los amistosos se juegan el día de hoy; volvé cuando llegue esa fecha"
+            : "Para otro día usá «Programar amistoso» arriba"
         }
       >
         {selectedDate === today && (
