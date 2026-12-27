@@ -17,8 +17,8 @@ import {
   type LeagueState,
 } from "@/game/league";
 import {
-  advanceLive, adjustTactics, buildResult, createLiveMatch, makeSubstitution,
-  type LiveMatchState,
+  advanceLive, adjustTactics, buildResult, createLiveMatch, makeSubstitution, replayLive,
+  type LiveAction, type LiveMatchState,
 } from "@/game/livematch";
 import type { MatchResult } from "@/game/match";
 import {
@@ -79,7 +79,7 @@ import {
   acceptUserOffer, buildChallenge, buildOffer, createWorldLeague, isMember, joinWorldLeague, leaveWorldLeague,
   commitWorldLiveResult, nextWorldFixture, playWorldRound, settleOffer, startWorldLeague, validateOffer,
   worldLeagueId, worldMember,
-  type FriendlyChallenge, type UserTransferOffer, type WorldLeague,
+  type FriendlyChallenge, type LiveSession, type UserTransferOffer, type WorldLeague,
 } from "@/game/multiplayer";
 import { SQUAD_MAX } from "@/game/market";
 import { uid } from "@/game/rng";
@@ -203,12 +203,47 @@ interface GameState {
   sendFriendlyChallenge(target: { clubId: string; clubName: string; uid: string }, fromHome: boolean): Promise<string | null>;
   respondFriendlyChallenge(id: string, accept: boolean): Promise<string | null>;
   startLiveChallenge(id: string): Promise<string | null>;
+  /** Partido en vivo con el rival humano conectado */
+  pvpWaiting: { challengeId: string; rivalName: string } | null;
+  openSessions: string[];
+  hostOpenPvp(challengeId: string): Promise<string | null>;
+  guestJoinPvp(challengeId: string): Promise<string | null>;
+  cancelPvp(): void;
   refreshChallenges(): Promise<void>;
   advanceLiveMatch(toMinute: number): void;
   liveSubstitution(outId: string, inId: string): string | null;
   liveTacticChange(patch: Partial<Tactics>): string | null;
   finishLiveMatch(): Promise<MatchResult | null>;
   abandonLiveMatch(): void;
+}
+
+/** Partido en vivo entre dos managers: estado local de la sincronización */
+interface PvpRef {
+  id: string;
+  role: "host" | "guest";
+  mySide: "home" | "away";
+  fresh: LiveMatchState | null;
+  actions: LiveAction[];
+  minute: number;
+  seq: number;
+  challengeId?: string;
+}
+
+function pvpFresh(sess: LiveSession, viewSide: "home" | "away"): LiveMatchState {
+  const hostHome = sess.hostSide === "home";
+  const home = hostHome ? sess.hostTeam : (sess.guestTeam as NonNullable<LiveSession["guestTeam"]>);
+  const away = hostHome ? (sess.guestTeam as NonNullable<LiveSession["guestTeam"]>) : sess.hostTeam;
+  return createLiveMatch({
+    id: `mf_${sess.id.slice(-6)}`,
+    seed: sess.seed,
+    date: new Date(sess.createdAt).toISOString(),
+    competition: sess.competition,
+    home, away,
+    neutral: false,
+    simSide: sess.hostSide,
+    viewSide,
+    humanSides: ["home", "away"],
+  });
 }
 
 const Ctx = createContext<GameState | null>(null);
@@ -238,6 +273,10 @@ export function GameProvider({ children }: { children: ReactNode }) {
   const [offersOut, setOffersOut] = useState<UserTransferOffer[]>([]);
   const [challengesIn, setChallengesIn] = useState<FriendlyChallenge[]>([]);
   const [challengesOut, setChallengesOut] = useState<FriendlyChallenge[]>([]);
+  const [pvpWaiting, setPvpWaiting] = useState<{ challengeId: string; rivalName: string } | null>(null);
+  const [pvpId, setPvpId] = useState<string | null>(null);
+  const [openSessions, setOpenSessions] = useState<string[]>([]);
+  const pvp = useRef<PvpRef | null>(null);
   const [scouting, setScouting] = useState<ScoutingState | null>(null);
   const [dressingRoom, setDressingRoom] = useState<DressingRoomState | null>(null);
   const [liveMatch, setLiveMatch] = useState<LiveMatchState | null>(null);
@@ -589,17 +628,66 @@ export function GameProvider({ children }: { children: ReactNode }) {
     [players, club]
   );
 
-  // Revisa desafíos nuevos cada minuto
+  // Revisa desafíos nuevos cada minuto (y si algún rival ya abrió el partido)
   useEffect(() => {
     if (!user) return;
     const t = window.setInterval(() => {
       Promise.all([
         backend.getChallengesFor(user.uid).catch(() => null),
         backend.getChallengesFrom(user.uid).catch(() => null),
-      ]).then(([ci, co]) => { if (ci) setChallengesIn(ci); if (co) setChallengesOut(co); });
+      ]).then(async ([ci, co]) => {
+        if (ci) {
+          setChallengesIn(ci);
+          const open: string[] = [];
+          for (const c of ci.filter((x) => x.status === "aceptada")) {
+            const s = await backend.getLiveSession(c.id).catch(() => null);
+            if (s && s.status !== "finished") open.push(c.id);
+          }
+          setOpenSessions(open);
+        }
+        if (co) setChallengesOut(co);
+      });
     }, 60000);
     return () => window.clearInterval(t);
   }, [user]);
+
+  // Sincronización del partido en vivo entre dos managers
+  useEffect(() => {
+    if (!pvpId) return;
+    let busy = false;
+    const tick = async () => {
+      const p = pvp.current;
+      if (!p || busy) return;
+      busy = true;
+      try {
+        const sess = await backend.getLiveSession(p.id).catch(() => null);
+        if (!sess) return;
+        let changed = false;
+        const known = new Set(p.actions.map((a) => a.id));
+        for (const a of sess.actions ?? []) {
+          if (!known.has(a.id)) { p.actions.push(a); known.add(a.id); changed = true; }
+        }
+        if (p.role === "host") {
+          if (!p.fresh) {
+            if (!sess.guestTeam) return;
+            p.fresh = pvpFresh(sess, p.mySide);
+            p.fresh.challengeId = p.challengeId;
+            p.minute = 0;
+            setPvpWaiting(null);
+            changed = true;
+          }
+        } else if (p.fresh) {
+          if (sess.minute !== p.minute) { p.minute = sess.minute; changed = true; }
+        }
+        if (changed && p.fresh) setLiveMatch(replayLive(p.fresh, p.actions, p.minute));
+      } finally {
+        busy = false;
+      }
+    };
+    const t = window.setInterval(tick, 1500);
+    tick();
+    return () => window.clearInterval(t);
+  }, [pvpId]);
 
   const notifications = useMemo<Notification[]>(
     () => buildNotifications({
@@ -607,9 +695,10 @@ export function GameProvider({ children }: { children: ReactNode }) {
       offersPending: offersIn.filter((o) => o.status === "pendiente").length,
       challengesPending: challengesIn.filter((c) => c.status === "pendiente").length,
       challengesReady: challengesOut.filter((c) => c.status === "aceptada").length,
+      sessionsOpen: openSessions.length,
       news, prefs: notifPrefs,
     }),
-    [club, players, league, market, academy, draft, staffMarket, national, competitions, offersIn, challengesIn, challengesOut, news, notifPrefs]
+    [club, players, league, market, academy, draft, staffMarket, national, competitions, offersIn, challengesIn, challengesOut, openSessions, news, notifPrefs]
   );
 
   const value = useMemo<GameState>(
@@ -1242,6 +1331,8 @@ export function GameProvider({ children }: { children: ReactNode }) {
       offersOut,
       challengesIn,
       challengesOut,
+      pvpWaiting,
+      openSessions,
       inWorld: !!(world && club && isMember(world, club.id)),
 
       async joinWorld() {
@@ -1515,6 +1606,12 @@ export function GameProvider({ children }: { children: ReactNode }) {
         ]);
         setChallengesIn(ci);
         setChallengesOut(co);
+        const open: string[] = [];
+        for (const c of ci.filter((x) => x.status === "aceptada")) {
+          const s = await backend.getLiveSession(c.id).catch(() => null);
+          if (s && s.status !== "finished") open.push(c.id);
+        }
+        setOpenSessions(open);
       },
 
       async startLiveChallenge(id) {
@@ -1593,12 +1690,77 @@ export function GameProvider({ children }: { children: ReactNode }) {
         return null;
       },
 
+      async hostOpenPvp(challengeId) {
+        if (!club || !user) return "Sin sesión";
+        const ch = challengesOut.find((c) => c.id === challengeId);
+        if (!ch || ch.status !== "aceptada") return "El desafío no está aceptado.";
+        const hostSide: "home" | "away" = ch.fromHome ? "home" : "away";
+        const team = JSON.parse(JSON.stringify(buildUserTeam(club, players, coachLevel)));
+        const sess: LiveSession = {
+          id: ch.id, hostUid: user.uid, guestUid: ch.toUid,
+          hostClubId: club.id, guestClubId: ch.toClubId, hostSide,
+          hostTeam: team, guestTeam: null,
+          seed: `pvp:${ch.id}`, competition: `Amistoso vs ${ch.toClubName}`,
+          status: "lobby", minute: 0, actions: [], createdAt: Date.now(), updatedAt: Date.now(),
+        };
+        await backend.createLiveSession(sess);
+        pvp.current = { id: ch.id, role: "host", mySide: hostSide, fresh: null, actions: [], minute: 0, seq: 0, challengeId: ch.id };
+        setLiveMatch(null);
+        setPvpWaiting({ challengeId: ch.id, rivalName: ch.toClubName });
+        setPvpId(ch.id);
+        return null;
+      },
+
+      async guestJoinPvp(challengeId) {
+        if (!club || !user) return "Sin sesión";
+        const ch = challengesIn.find((c) => c.id === challengeId);
+        if (!ch || ch.status !== "aceptada") return "El desafío no está aceptado.";
+        const sess = await backend.getLiveSession(challengeId).catch(() => null);
+        if (!sess || sess.status === "finished") return "El rival todavía no abrió el partido.";
+        const guestTeam = sess.guestTeam ?? JSON.parse(JSON.stringify(buildUserTeam(club, players, coachLevel)));
+        const full: LiveSession = { ...sess, guestTeam, status: "live" };
+        if (!sess.guestTeam) await backend.patchLiveSession(challengeId, { guestTeam, status: "live" });
+        const mySide: "home" | "away" = sess.hostSide === "home" ? "away" : "home";
+        const fresh = pvpFresh(full, mySide);
+        pvp.current = { id: challengeId, role: "guest", mySide, fresh, actions: [...(sess.actions ?? [])], minute: sess.minute, seq: 0 };
+        setLiveMatch(replayLive(fresh, pvp.current.actions, sess.minute));
+        setPvpId(challengeId);
+        return null;
+      },
+
+      cancelPvp() {
+        const p = pvp.current;
+        if (p?.role === "host") backend.patchLiveSession(p.id, { status: "finished" }).catch(() => {});
+        pvp.current = null;
+        setPvpId(null);
+        setPvpWaiting(null);
+        setLiveMatch(null);
+      },
+
       advanceLiveMatch(toMinute) {
+        const p = pvp.current;
+        if (p) {
+          if (p.role !== "host" || !p.fresh) return;
+          p.minute = Math.min(90, Math.max(p.minute, toMinute));
+          setLiveMatch(replayLive(p.fresh, p.actions, p.minute));
+          backend.patchLiveSession(p.id, { minute: p.minute, status: p.minute >= 90 ? "finished" : "live" }).catch(() => {});
+          return;
+        }
         setLiveMatch((prev) => (prev ? advanceLive(prev, toMinute).state : prev));
       },
 
       liveSubstitution(outId, inId) {
         if (!liveMatch) return "Sin partido en curso";
+        const p = pvp.current;
+        if (p && p.fresh) {
+          const chk = makeSubstitution(liveMatch, outId, inId, p.mySide);
+          if (chk.error) return chk.error;
+          const a: LiveAction = { id: `${p.mySide}-${Date.now()}-${p.seq++}`, side: p.mySide, minute: p.minute, kind: "sub", outId, inId };
+          p.actions.push(a);
+          setLiveMatch(replayLive(p.fresh, p.actions, p.minute));
+          backend.appendLiveAction(p.id, a).catch((e) => console.warn("appendLiveAction", e));
+          return null;
+        }
         const res = makeSubstitution(liveMatch, outId, inId);
         if (res.error) return res.error;
         setLiveMatch(res.state);
@@ -1607,6 +1769,16 @@ export function GameProvider({ children }: { children: ReactNode }) {
 
       liveTacticChange(patch) {
         if (!liveMatch) return "Sin partido en curso";
+        const p = pvp.current;
+        if (p && p.fresh) {
+          const chk = adjustTactics(liveMatch, patch, p.mySide);
+          if (chk.error) return chk.error;
+          const a: LiveAction = { id: `${p.mySide}-${Date.now()}-${p.seq++}`, side: p.mySide, minute: p.minute, kind: "tactic", patch };
+          p.actions.push(a);
+          setLiveMatch(replayLive(p.fresh, p.actions, p.minute));
+          backend.appendLiveAction(p.id, a).catch((e) => console.warn("appendLiveAction", e));
+          return null;
+        }
         const res = adjustTactics(liveMatch, patch);
         if (res.error) return res.error;
         setLiveMatch(res.state);
@@ -1614,12 +1786,19 @@ export function GameProvider({ children }: { children: ReactNode }) {
       },
 
       abandonLiveMatch() {
+        const p = pvp.current;
+        if (p?.role === "host") backend.patchLiveSession(p.id, { status: "finished" }).catch(() => {});
+        pvp.current = null;
+        setPvpId(null);
+        setPvpWaiting(null);
         setLiveMatch(null);
       },
 
       async finishLiveMatch() {
         if (!club || !liveMatch) return null;
+        if (pvp.current && !liveMatch.finished) return null;
         const finished = liveMatch.finished ? liveMatch : advanceLive(liveMatch, 90).state;
+        if (pvp.current) { pvp.current = null; setPvpId(null); setPvpWaiting(null); }
         const match = buildResult(finished);
 
         /* Amistoso dirigido en directo: no puntúa ni toca finanzas/fama, solo la condición de los jugadores */
@@ -1765,7 +1944,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
     [
       ready, user, profile, club, players, rawPlayers, staff, news, rankings, league, market,
       academy, draft, staffMarket, staffEffects, national, fame, achievements, seasonHistory,
-      integrity, lastSeasonSummary, competitions, world, offersIn, offersOut, challengesIn, challengesOut, managerStats,
+      integrity, lastSeasonSummary, competitions, world, offersIn, offersOut, challengesIn, challengesOut, pvpWaiting, openSessions, managerStats,
       notifications, notifPrefs, scouting, dressingRoom, chemistry, concerns, liveMatch,
       matches, lastMatch, loadingClub, simulating, error, coachLevel, loadEverything,
     ]

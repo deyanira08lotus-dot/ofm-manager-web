@@ -377,6 +377,17 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    /* Partido en vivo entre dos managers (el id es el del desafío). */
+    match /liveSessions/{sid} {
+      allow read: if signedIn()
+                  && (resource.data.hostUid == request.auth.uid || resource.data.guestUid == request.auth.uid);
+      allow create: if signedIn() && request.resource.data.hostUid == request.auth.uid;
+      allow update: if signedIn()
+                    && (resource.data.hostUid == request.auth.uid || resource.data.guestUid == request.auth.uid)
+                    && unchanged('hostUid') && unchanged('guestUid');
+      allow delete: if false;
+    }
+
     /* Rankings agregados: los escribe SOLO el cron `rebuildRankings`.
        Una lectura devuelve el top completo (coste O(1) por usuario).       */
     match /rankings/{doc}       { allow read: if signedIn(); allow write: if false; }

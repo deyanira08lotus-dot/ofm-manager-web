@@ -74,6 +74,17 @@ export interface LiveMatchState {
   possBase?: number;
   /** Amistoso contra un manager real: id del desafío */
   challengeId?: string;
+  /** Partido con dos managers humanos: lado desde el que mira este cliente (la simulación usa siempre userSide) */
+  viewSide?: Side;
+  /** Lados controlados por un humano (no hacen cambios automáticos) */
+  humanSides?: Side[];
+  /** Ajustes tácticos usados por cada lado */
+  adjBy?: Record<Side, number>;
+}
+
+/** Lado que dirige quien mira la pantalla */
+export function viewSideOf(state: LiveMatchState): Side {
+  return state.viewSide ?? state.userSide;
 }
 
 export type PlayRoute = "posesion" | "bandas" | "centro" | "contra" | "largo";
@@ -155,8 +166,12 @@ export function createLiveMatch(input: {
   home: MatchTeamInput;
   away: MatchTeamInput;
   neutral?: boolean;
+  /** Para partidos con dos humanos */
+  simSide?: Side;
+  viewSide?: Side;
+  humanSides?: Side[];
 }): LiveMatchState {
-  const userSide: Side = input.home.isUser ? "home" : "away";
+  const userSide: Side = input.simSide ?? (input.home.isUser ? "home" : "away");
   const state: LiveMatchState = {
     id: input.id,
     seed: input.seed,
@@ -167,6 +182,8 @@ export function createLiveMatch(input: {
     fixtureId: input.fixtureId ?? null,
     neutral: input.neutral ?? false,
     userSide,
+    ...(input.viewSide ? { viewSide: input.viewSide } : {}),
+    ...(input.humanSides ? { humanSides: input.humanSides, adjBy: { home: 0, away: 0 } } : {}),
     minute: 0,
     finished: false,
     goals: { home: 0, away: 0 },
@@ -370,12 +387,12 @@ export function advanceLive(state: LiveMatchState, toMinute: number): AdvanceRes
           victim.onPitch = false;
           push({ minute, type: "injury", side, playerName: victim.player.name, text: `${victim.player.name} cae lesionado y no puede continuar.` });
           // La IA repone automáticamente; el usuario decide
-          if (side !== next.userSide) autoSub(next, side, minute, rng, push);
+          if (!isHumanSide(next, side)) autoSub(next, side, minute, rng, push);
         }
       }
 
       // Cambios automáticos de la IA
-      if (side !== next.userSide && (minute === 62 || minute === 72 || minute === 80) && rng.chance(0.75)) {
+      if (!isHumanSide(next, side) && (minute === 62 || minute === 72 || minute === 80) && rng.chance(0.75)) {
         autoSub(next, side, minute, rng, push);
       }
     }
@@ -526,6 +543,10 @@ function resolveCard(
   }
 }
 
+function isHumanSide(state: LiveMatchState, side: Side): boolean {
+  return state.humanSides ? state.humanSides.includes(side) : side === state.userSide;
+}
+
 function autoSub(
   state: LiveMatchState,
   side: Side,
@@ -560,9 +581,9 @@ export interface LiveActionResult {
   error?: string;
 }
 
-export function makeSubstitution(state: LiveMatchState, outId: string, inId: string): LiveActionResult {
+export function makeSubstitution(state: LiveMatchState, outId: string, inId: string, forSide?: Side): LiveActionResult {
   if (state.finished) return { state, error: "El partido ha terminado." };
-  const side = state.userSide;
+  const side = forSide ?? viewSideOf(state);
   if (state.subsUsed[side] >= MAX_SUBS) return { state, error: `Ya has agotado los ${MAX_SUBS} cambios.` };
 
   const next: LiveMatchState = JSON.parse(JSON.stringify(state));
@@ -588,15 +609,18 @@ export function makeSubstitution(state: LiveMatchState, outId: string, inId: str
   return { state: next };
 }
 
-export function adjustTactics(state: LiveMatchState, patch: Partial<Tactics>): LiveActionResult {
+export function adjustTactics(state: LiveMatchState, patch: Partial<Tactics>, forSide?: Side): LiveActionResult {
   if (state.finished) return { state, error: "El partido ha terminado." };
-  if (state.adjustments >= MAX_ADJUSTMENTS) {
+  const sideUsed = forSide ?? viewSideOf(state);
+  const usedAdj = state.adjBy ? state.adjBy[sideUsed] : state.adjustments;
+  if (usedAdj >= MAX_ADJUSTMENTS) {
     return { state, error: `Máximo ${MAX_ADJUSTMENTS} ajustes tácticos por partido.` };
   }
   const next: LiveMatchState = JSON.parse(JSON.stringify(state));
-  const side = next.userSide;
+  const side = sideUsed;
   next.teams[side] = { ...next.teams[side], tactics: { ...next.teams[side].tactics, ...patch } };
   next.adjustments++;
+  if (next.adjBy) next.adjBy[side]++;
 
   const label =
     patch.mentality ? `Mentalidad: ${patch.mentality}` :
@@ -672,7 +696,7 @@ export function buildResult(state: LiveMatchState): MatchResult {
   /* Efectos posteriores solo para el equipo del usuario */
   const conditionUpdates: Record<string, ConditionUpdate> = {};
   const statUpdates: Record<string, StatUpdate> = {};
-  const us = state.userSide;
+  const us = viewSideOf(state);
   const foe: Side = us === "home" ? "away" : "home";
   const res = state.goals[us] > state.goals[foe] ? 1 : state.goals[us] === state.goals[foe] ? 0 : -1;
   const cleanSheet = state.goals[foe] === 0 ? 1 : 0;
@@ -712,7 +736,7 @@ export function buildResult(state: LiveMatchState): MatchResult {
     name: state.teams[side].name,
     short: state.teams[side].short,
     colors: state.teams[side].colors,
-    isUser: state.teams[side].isUser,
+    isUser: side === viewSideOf(state),
     goals: state.goals[side],
     stats: state.stats[side],
     lineup: lineups[side].sort((a, b) => (b.started ? 1 : 0) - (a.started ? 1 : 0) || b.rating - a.rating),
@@ -728,7 +752,7 @@ export function buildResult(state: LiveMatchState): MatchResult {
     home: build("home"),
     away: build("away"),
     events: state.events,
-    userSide: state.userSide,
+    userSide: viewSideOf(state),
     motm: best ? { name: best.l.name, rating: best.l.rating, side: best.side } : null,
     conditionUpdates,
     statUpdates,
@@ -747,7 +771,7 @@ export interface LiveAdvice {
 /** Consejos del segundo entrenador según lo que está pasando */
 export function dugoutAdvice(state: LiveMatchState): LiveAdvice[] {
   const out: LiveAdvice[] = [];
-  const us = state.userSide;
+  const us = viewSideOf(state);
   const foe: Side = us === "home" ? "away" : "home";
   const diff = state.goals[us] - state.goals[foe];
 
@@ -789,4 +813,46 @@ export function momentumLabel(m: number): string {
 
 export function conditionOf(s: LivePlayerState): number {
   return clamp(s.player.fitness - s.fatigue, 0, 100);
+}
+
+/* ------------------------------------------------------------------ */
+/* Partidos con dos managers humanos (sincronización por registro)     */
+/* ------------------------------------------------------------------ */
+
+export interface LiveAction {
+  /** Identificador único (para no duplicar al sincronizar) */
+  id: string;
+  side: Side;
+  /** La acción se aplica una vez simulado este minuto */
+  minute: number;
+  kind: "sub" | "tactic";
+  outId?: string;
+  inId?: string;
+  patch?: Partial<Tactics>;
+}
+
+/**
+ * Reconstruye el partido desde cero hasta `toMinute` aplicando el registro de
+ * acciones de ambos managers. Es determinista: los dos clientes obtienen
+ * exactamente el mismo estado con el mismo registro.
+ */
+export function replayLive(fresh: LiveMatchState, actions: LiveAction[], toMinute: number): LiveMatchState {
+  const sorted = [...actions].sort((a, b) => a.minute - b.minute || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  let st: LiveMatchState = JSON.parse(JSON.stringify(fresh));
+  let i = 0;
+  const applyUpTo = (m: number) => {
+    while (i < sorted.length && sorted[i].minute <= m) {
+      const a = sorted[i++];
+      const r = a.kind === "sub"
+        ? makeSubstitution(st, a.outId ?? "", a.inId ?? "", a.side)
+        : adjustTactics(st, a.patch ?? {}, a.side);
+      if (!r.error) st = r.state;
+    }
+  };
+  applyUpTo(0);
+  for (let m = 1; m <= Math.min(90, toMinute); m++) {
+    st = advanceLive(st, m).state;
+    applyUpTo(m);
+  }
+  return st;
 }

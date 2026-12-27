@@ -46,6 +46,7 @@ export default function CalendarPage() {
   const {
     club, world, competitions, league, playFriendlyMatch, startLiveFriendly, scheduleFriendly, cancelScheduledFriendly, simulating, user,
     challengesIn, challengesOut, sendFriendlyChallenge, respondFriendlyChallenge, startLiveChallenge, refreshChallenges,
+    openSessions, hostOpenPvp, guestJoinPvp,
   } = useGame();
   const humans = useMemo(
     () => (world ? world.members.filter((m) => m.ownerUid && !m.isAi && m.ownerUid !== user?.uid) : []),
@@ -538,22 +539,56 @@ export default function CalendarPage() {
               {c.status === "pendiente" && <p className="text-xs text-white/50">Esperando respuesta…</p>}
               {c.status === "aceptada" && (
                 <div className="mt-2">
-                  <p className="mb-2 text-xs text-emerald-300">¡Aceptó! Ya podés jugar el amistoso.</p>
-                  <Button
-                    onClick={async () => {
-                      const err = await startLiveChallenge(c.id);
-                      if (err) setChMsg({ text: err, ok: false });
-                      else navigate("/directo");
-                    }}
-                  >
-                    Dirigir el partido en directo
-                  </Button>
+                  <p className="mb-2 text-xs text-emerald-300">¡Aceptó! Podés jugar con él en vivo o contra un equipo de su nivel.</p>
+                  <div className="space-y-2">
+                    <Button
+                      onClick={async () => {
+                        const err = await hostOpenPvp(c.id);
+                        if (err) setChMsg({ text: err, ok: false });
+                        else navigate("/directo");
+                      }}
+                    >
+                      Abrir partido en vivo con el rival
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      onClick={async () => {
+                        const err = await startLiveChallenge(c.id);
+                        if (err) setChMsg({ text: err, ok: false });
+                        else navigate("/directo");
+                      }}
+                    >
+                      Jugar ahora contra un equipo de su nivel
+                    </Button>
+                  </div>
                 </div>
               )}
               {c.status === "jugada" && (
                 <p className="text-xs text-white/60">
                   Jugado: {c.fromHome ? c.fromClubName : c.toClubName} {c.homeGoals}–{c.awayGoals} {c.fromHome ? c.toClubName : c.fromClubName}
                 </p>
+              )}
+            </div>
+          ))}
+
+          {challengesIn.filter((c) => c.status === "aceptada").map((c) => (
+            <div key={c.id} className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3">
+              <p className="text-sm font-semibold">Amistoso con {c.fromClubName}</p>
+              {openSessions.includes(c.id) ? (
+                <div className="mt-2 space-y-2">
+                  <p className="text-xs text-emerald-300">¡Tu rival te espera! Unite para jugar en vivo.</p>
+                  <Button
+                    onClick={async () => {
+                      const err = await guestJoinPvp(c.id);
+                      if (err) setChMsg({ text: err, ok: false });
+                      else navigate("/directo");
+                    }}
+                  >
+                    Unirme al partido en vivo
+                  </Button>
+                </div>
+              ) : (
+                <p className="text-xs text-white/50">Aceptado. Esperando a que {c.fromManager} abra el partido.</p>
               )}
             </div>
           ))}

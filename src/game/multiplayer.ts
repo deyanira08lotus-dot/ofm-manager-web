@@ -19,6 +19,8 @@ import { buildAiTeam, buildUserTeam, emptyRow } from "./league";
 import { quickSim, simulateMatch, type MatchResult } from "./match";
 import { COUNTRY_BY_CODE, COUNTRIES } from "./data/countries";
 import { Rng, uid } from "./rng";
+import type { LiveAction } from "./livematch";
+import type { MatchTeamInput } from "./match";
 import { addDays, gameNow, seasonIdOf } from "./time";
 
 /* ------------------------------------------------------------------ */
@@ -575,4 +577,29 @@ export function buildChallenge(params: {
     status: "pendiente",
     createdAt: Date.now(),
   };
+}
+
+/* ------------------------------------------------------------------ */
+/* Sesión de partido en vivo entre dos managers                        */
+/* ------------------------------------------------------------------ */
+
+/** Documento compartido: el id coincide con el del desafío */
+export interface LiveSession {
+  id: string;
+  hostUid: string;
+  guestUid: string;
+  hostClubId: string;
+  guestClubId: string;
+  /** Lado del anfitrión (el que desafió) */
+  hostSide: "home" | "away";
+  hostTeam: MatchTeamInput;
+  guestTeam: MatchTeamInput | null;
+  seed: string;
+  competition: string;
+  status: "lobby" | "live" | "finished";
+  /** Minuto actual, lo marca el anfitrión */
+  minute: number;
+  actions: LiveAction[];
+  createdAt: number;
+  updatedAt: number;
 }

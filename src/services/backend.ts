@@ -18,7 +18,8 @@ import type { NationalState } from "@/game/national";
 import type { FameState } from "@/game/fame";
 import type { SeasonHistoryState } from "@/game/season";
 import type { CompetitionsState } from "@/game/cups";
-import type { FriendlyChallenge, UserTransferOffer, WorldLeague } from "@/game/multiplayer";
+import type { FriendlyChallenge, LiveSession, UserTransferOffer, WorldLeague } from "@/game/multiplayer";
+import type { LiveAction } from "@/game/livematch";
 import type { ScoutingState } from "@/game/scouting";
 import type { DressingRoomState } from "@/game/dressingroom";
 import { fb, firebaseConfigured, useCloudFunctions } from "@/lib/firebase";
@@ -112,6 +113,10 @@ export interface Backend {
   getChallengesFor(uid: string): Promise<FriendlyChallenge[]>;
   getChallengesFrom(uid: string): Promise<FriendlyChallenge[]>;
   updateChallenge(c: FriendlyChallenge): Promise<void>;
+  createLiveSession(s: LiveSession): Promise<void>;
+  getLiveSession(id: string): Promise<LiveSession | null>;
+  patchLiveSession(id: string, patch: Partial<LiveSession>): Promise<void>;
+  appendLiveAction(id: string, action: LiveAction): Promise<void>;
   transferPlayerTo(player: Player): Promise<void>;
   /* --- FASE 14: scouting --- */
   getScouting(clubId: string): Promise<ScoutingState | null>;
@@ -146,6 +151,7 @@ const LS = {
   worlds: "fm.worlds",
   offers: "fm.offers",
   challenges: "fm.challenges",
+  liveSessions: "fm.liveSessions",
   scouting: "fm.scouting",
   dressing: "fm.dressing",
 };
@@ -509,6 +515,24 @@ const localBackend: Backend = {
   async updateChallenge(c) {
     const all = read<FriendlyChallenge[]>(LS.challenges, []);
     write(LS.challenges, all.map((x) => (x.id === c.id ? c : x)));
+  },
+  async createLiveSession(s) {
+    const all = read<Record<string, LiveSession>>(LS.liveSessions, {});
+    all[s.id] = s;
+    write(LS.liveSessions, all);
+  },
+  async getLiveSession(id) {
+    return read<Record<string, LiveSession>>(LS.liveSessions, {})[id] ?? null;
+  },
+  async patchLiveSession(id, patch) {
+    const all = read<Record<string, LiveSession>>(LS.liveSessions, {});
+    if (all[id]) all[id] = { ...all[id], ...patch, updatedAt: Date.now() };
+    write(LS.liveSessions, all);
+  },
+  async appendLiveAction(id, action) {
+    const all = read<Record<string, LiveSession>>(LS.liveSessions, {});
+    if (all[id]) all[id] = { ...all[id], actions: [...all[id].actions, action], updatedAt: Date.now() };
+    write(LS.liveSessions, all);
   },
   async transferPlayerTo(player) {
     const players = read<Record<string, Player>>(LS.players, {});
@@ -948,6 +972,27 @@ const firebaseBackend: Backend = {
   async updateChallenge(c) {
     const { doc, setDoc } = await import("firebase/firestore");
     await setDoc(doc(fb()!.db, "friendlyChallenges", c.id), c, { merge: true });
+  },
+  async createLiveSession(s) {
+    const { doc, setDoc } = await import("firebase/firestore");
+    // Firestore no admite `undefined`: se limpia con una ida y vuelta por JSON
+    await setDoc(doc(fb()!.db, "liveSessions", s.id), JSON.parse(JSON.stringify(s)));
+  },
+  async getLiveSession(id) {
+    const { doc, getDoc } = await import("firebase/firestore");
+    const snap = await getDoc(doc(fb()!.db, "liveSessions", id));
+    return snap.exists() ? (snap.data() as LiveSession) : null;
+  },
+  async patchLiveSession(id, patch) {
+    const { doc, updateDoc } = await import("firebase/firestore");
+    await updateDoc(doc(fb()!.db, "liveSessions", id), JSON.parse(JSON.stringify({ ...patch, updatedAt: Date.now() })));
+  },
+  async appendLiveAction(id, action) {
+    const { doc, updateDoc, arrayUnion } = await import("firebase/firestore");
+    await updateDoc(doc(fb()!.db, "liveSessions", id), {
+      actions: arrayUnion(JSON.parse(JSON.stringify(action))),
+      updatedAt: Date.now(),
+    });
   },
   async transferPlayerTo(player) {
     const { doc, updateDoc } = await import("firebase/firestore");

@@ -12,7 +12,7 @@ import { useGame } from "@/state/GameContext";
 import { POSITION_MAP } from "@/game/data/traits";
 import {
   benchPlayers, conditionOf, dugoutAdvice, MAX_ADJUSTMENTS, MAX_SUBS, momentumLabel,
-  onPitchPlayers, type LivePlayerState,
+  onPitchPlayers, viewSideOf, type LivePlayerState,
 } from "@/game/livematch";
 import { navigate } from "@/lib/router";
 import type { Tactics } from "@/types";
@@ -24,6 +24,7 @@ const EVENT_ICON: Record<string, string> = {
 export default function LiveMatchPage() {
   const {
     liveMatch, advanceLiveMatch, liveSubstitution, liveTacticChange, finishLiveMatch, abandonLiveMatch,
+    pvpWaiting, cancelPvp, startLiveChallenge,
   } = useGame();
 
   const [auto, setAuto] = useState(false);
@@ -89,6 +90,21 @@ export default function LiveMatchPage() {
 
   const advice = useMemo(() => (liveMatch ? dugoutAdvice(liveMatch) : []), [liveMatch]);
 
+  if (!liveMatch && pvpWaiting) {
+    return (
+      <Card title="Esperando al rival" subtitle={pvpWaiting.rivalName}>
+        <div className="space-y-3 px-1 py-2 text-sm text-white/70">
+          <p>Abriste el partido. Cuando {pvpWaiting.rivalName} toque «Unirme al partido» en su Calendario, empieza el amistoso.</p>
+          <div className="flex items-center gap-2 text-white/50"><Loader2 size={16} className="animate-spin" /> Esperando…</div>
+          <Button variant="ghost" onClick={() => { cancelPvp(); navigate("/calendario"); }}>Cancelar y volver</Button>
+          <Button variant="outline" onClick={async () => { const id = pvpWaiting.challengeId; cancelPvp(); await startLiveChallenge(id); }}>
+            No esperar: jugar ahora contra un equipo de su nivel
+          </Button>
+        </div>
+      </Card>
+    );
+  }
+
   if (!liveMatch) {
     return (
       <EmptyState
@@ -100,13 +116,15 @@ export default function LiveMatchPage() {
     );
   }
 
-  const us = liveMatch.userSide;
+  const us = viewSideOf(liveMatch);
+  const isGuest = liveMatch.viewSide !== undefined && liveMatch.viewSide !== liveMatch.userSide;
+  const mom = isGuest ? -liveMatch.momentum : liveMatch.momentum;
   const pitch = onPitchPlayers(liveMatch, us);
   const bench = benchPlayers(liveMatch, us);
   const tactics = liveMatch.teams[us].tactics;
   const shown = [...liveMatch.events].reverse();
   const subsLeft = MAX_SUBS - liveMatch.subsUsed[us];
-  const adjLeft = MAX_ADJUSTMENTS - liveMatch.adjustments;
+  const adjLeft = MAX_ADJUSTMENTS - (liveMatch.adjBy ? liveMatch.adjBy[us] : liveMatch.adjustments);
   const outPlayer = subOut ? liveMatch.squads[us][subOut] : null;
 
   function doSub(inId: string) {
@@ -188,17 +206,17 @@ export default function LiveMatchPage() {
         <div className="px-4 pb-3">
           <div className="mb-1 flex justify-between text-[10px] uppercase tracking-wider text-white/35">
             <span>Rival</span>
-            <span className="font-bold text-white/60">{momentumLabel(liveMatch.momentum)}</span>
+            <span className="font-bold text-white/60">{momentumLabel(mom)}</span>
             <span>Nosotros</span>
           </div>
           <div className="relative h-2 overflow-hidden rounded-full bg-white/8">
             <div className="absolute inset-y-0 left-1/2 w-px bg-white/25" />
             <div
-              className={`absolute inset-y-0 ${liveMatch.momentum >= 0 ? "bg-turf-500" : "bg-rose-500"}`}
+              className={`absolute inset-y-0 ${mom >= 0 ? "bg-turf-500" : "bg-rose-500"}`}
               style={
-                liveMatch.momentum >= 0
-                  ? { left: "50%", width: `${Math.min(50, liveMatch.momentum / 2)}%` }
-                  : { right: "50%", width: `${Math.min(50, Math.abs(liveMatch.momentum) / 2)}%` }
+                mom >= 0
+                  ? { left: "50%", width: `${Math.min(50, mom / 2)}%` }
+                  : { right: "50%", width: `${Math.min(50, Math.abs(mom) / 2)}%` }
               }
             />
           </div>
@@ -210,7 +228,11 @@ export default function LiveMatchPage() {
 
         {/* Controles */}
         <div className="flex flex-wrap items-center justify-center gap-2 p-3">
-          {!liveMatch.finished ? (
+          {!liveMatch.finished && isGuest ? (
+            <p className="px-2 text-center text-xs text-white/50">
+              Partido en vivo con otro manager: el anfitrión controla el ritmo. Vos podés hacer cambios e instrucciones cuando quieras.
+            </p>
+          ) : !liveMatch.finished ? (
             <>
               <Button size="sm" variant={auto ? "subtle" : "primary"} onClick={() => setAuto((v) => !v)}>
                 {auto ? <Pause size={14} /> : <Play size={14} />} {auto ? "Pausar" : "Reanudar"}

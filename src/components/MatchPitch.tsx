@@ -8,7 +8,7 @@
 import { useEffect, useRef } from "react";
 import { FORMATIONS } from "@/game/data/traits";
 import type { LiveMatchState, Side } from "@/game/livematch";
-import { onPitchPlayers } from "@/game/livematch";
+import { onPitchPlayers, viewSideOf } from "@/game/livematch";
 import { PitchEngine, slotBase, type PitchPlayerInfo, type Role } from "./pitch/PitchEngine";
 
 type Speed = "slow" | "normal" | "fast";
@@ -119,7 +119,7 @@ function MatchPitchInner({
       lastEvents.current = state.events.length;
     }
 
-    const bottom = state.userSide;
+    const bottom = viewSideOf(state);
     const look = (s: Side) => ({
       short: state.teams[s].short,
       primary: state.teams[s].colors.primary,

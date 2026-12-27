@@ -184,6 +184,7 @@ export function buildNotifications(params: {
   offersPending: number;
   challengesPending?: number;
   challengesReady?: number;
+  sessionsOpen?: number;
   news: NewsItem[];
   prefs: NotifPrefs;
 }): Notification[] {
@@ -191,6 +192,7 @@ export function buildNotifications(params: {
   const { club, players, league, market, academy, draft, staffMarket, national, competitions, offersPending, prefs } = params;
   const challengesPending = params.challengesPending ?? 0;
   const challengesReady = params.challengesReady ?? 0;
+  const sessionsOpen = params.sessionsOpen ?? 0;
   if (!club) return out;
 
   const push = (n: Notification) => {
@@ -268,6 +270,18 @@ export function buildNotifications(params: {
       body: "Tu rival aceptó el desafío: ya podés dirigir el partido.",
       urgency: "alta",
       actionLabel: "Jugar",
+      actionPath: "/calendario",
+    });
+  }
+
+  if (sessionsOpen > 0) {
+    push({
+      id: "mp_session_open",
+      kind: "multijugador",
+      title: "Tu rival te espera para jugar",
+      body: "Abrió el partido en vivo: unite desde el Calendario.",
+      urgency: "alta",
+      actionLabel: "Unirme",
       actionPath: "/calendario",
     });
   }
