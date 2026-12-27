@@ -78,6 +78,13 @@ export function usePwa() {
 /** Registra el service worker y avisa cuando hay una versión nueva */
 export function registerServiceWorker() {
   if (!("serviceWorker" in navigator)) return;
+  // Cuando una versión nueva toma el control, recarga una sola vez
+  let reloaded = false;
+  navigator.serviceWorker.addEventListener("controllerchange", () => {
+    if (reloaded) return;
+    reloaded = true;
+    window.location.reload();
+  });
   navigator.serviceWorker
     .register("/sw.js")
     .then((reg) => {
@@ -91,7 +98,8 @@ export function registerServiceWorker() {
         });
       });
       // Comprobar actualizaciones cada 30 minutos
-      setInterval(() => reg.update().catch(() => {}), 30 * 60 * 1000);
+      reg.update().catch(() => {});
+      setInterval(() => reg.update().catch(() => {}), 5 * 60 * 1000);
     })
     .catch(() => {
       /* sin SW la app sigue funcionando */

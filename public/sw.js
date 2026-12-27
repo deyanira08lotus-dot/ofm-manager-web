@@ -5,12 +5,13 @@
  *   - Navegación: network-first con fallback offline
  *   - Firebase / APIs: SIEMPRE red (nunca se cachean datos de juego)
  */
-const VERSION = "v3";
+const VERSION = "v4";
 const SHELL_CACHE = `gestorpro-shell-${VERSION}`;
 const ASSET_CACHE = `gestorpro-assets-${VERSION}`;
 const SHELL = ["/", "/index.html", "/manifest.webmanifest", "/icon-512.png"];
 
 self.addEventListener("install", (event) => {
+  self.skipWaiting();
   event.waitUntil(
     caches.open(SHELL_CACHE).then((c) => c.addAll(SHELL)).catch(() => {})
   );
