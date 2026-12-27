@@ -265,6 +265,10 @@ export interface Club {
   rules?: TacticRule[];
   /** Misiones de bienvenida: premios ya cobrados y si se ocultó la tarjeta */
   welcome?: { claimed: string[]; dismissed?: boolean };
+  /** Últimos resultados oficiales, el más reciente al final (G/E/P) */
+  recent?: string;
+  /** Segunda equipación: colores de la camiseta visitante */
+  awayColors?: { primary: string; secondary: string };
   /** Reto semanal vigente */
   challenge?: WeeklyChallenge;
   id: string;

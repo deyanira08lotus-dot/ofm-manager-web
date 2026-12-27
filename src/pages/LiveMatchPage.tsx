@@ -302,7 +302,7 @@ export default function LiveMatchPage() {
           </div>
           <div className="flex flex-col items-center gap-1.5">
             <div className="flex h-12 w-12 items-center justify-center rounded-2xl text-xs font-black text-[#fff] shadow-md"
-                 style={{ background: `linear-gradient(135deg, ${liveMatch.teams.away.colors.primary}, ${liveMatch.teams.away.colors.secondary})` }}>
+                 style={{ background: `linear-gradient(135deg, ${(liveMatch.teams.away.isUser && club?.awayColors ? club.awayColors : liveMatch.teams.away.colors).primary}, ${(liveMatch.teams.away.isUser && club?.awayColors ? club.awayColors : liveMatch.teams.away.colors).secondary})` }}>
               {liveMatch.teams.away.short}
             </div>
             <p className="text-center text-xs font-semibold">{liveMatch.teams.away.name}</p>

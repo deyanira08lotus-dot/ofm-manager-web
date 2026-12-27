@@ -5,6 +5,7 @@ import { useState } from "react";
 import { Banknote, Building2, Hammer, Landmark, Loader2, Ticket, Users2 } from "lucide-react";
 import { Bar, Button, Card, StatTile } from "@/components/ui";
 import { useGame } from "@/state/GameContext";
+import { currentStreak } from "@/game/economy";
 import { money, num } from "@/game/format";
 import { FACILITIES } from "@/game/data/traits";
 import {
@@ -23,7 +24,7 @@ const TABS = [
 ];
 
 export default function ClubPage() {
-  const { club, players, staff, upgradeFacility, setTicketPrice, setStadiumLook } = useGame();
+  const { club, players, staff, upgradeFacility, setTicketPrice, setStadiumLook, setAwayKit } = useGame();
   const [stName, setStName] = useState<string | null>(null);
   const [stNick, setStNick] = useState<string | null>(null);
   const [tab, setTab] = useState("resumen");
@@ -76,6 +77,51 @@ export default function ClubPage() {
           </div>
 
           <div className="grid gap-5 lg:grid-cols-2">
+            <Card title="Racha y ambiente" subtitle="Cómo está la grada">
+              {(() => {
+                const st = currentStreak(club);
+                const r = club.recent ?? "";
+                return (
+                  <div>
+                    <div className="flex gap-1.5">
+                      {r ? r.split("").slice(-8).map((c, i) => (
+                        <span key={i} className={`flex h-7 w-7 items-center justify-center rounded-lg text-xs font-black ${c === "G" ? "bg-turf-500/25 text-turf-300" : c === "E" ? "bg-white/10 text-white/60" : "bg-rose-500/25 text-rose-300"}`}>{c}</span>
+                      )) : <span className="text-sm text-white/40">Sin partidos oficiales todavía.</span>}
+                    </div>
+                    <p className="mt-2 text-sm">
+                      {st >= 3 ? `🔥 ${st} victorias seguidas: la grada está llena y la taquilla sube.`
+                        : st <= -3 ? `🥶 ${-st} derrotas seguidas: hay pitidos y menos gente en el estadio.`
+                        : "Sin racha marcada: gana 3 seguidas para llenar el estadio."}
+                    </p>
+                  </div>
+                );
+              })()}
+            </Card>
+
+            <Card title="👕 Camiseta visitante" subtitle="Se ve cuando juegas fuera">
+              {(() => {
+                const ac = club.awayColors ?? { primary: club.colors.secondary, secondary: club.colors.primary };
+                const sw = ["#ffffff", "#0f172a", "#dc2626", "#2563eb", "#16a34a", "#f59e0b", "#7c3aed", "#14b8a6"];
+                return (
+                  <div>
+                    <div className="mb-3 flex items-center gap-3">
+                      <div className="h-12 w-12 rounded-xl border border-white/15" style={{ background: `linear-gradient(135deg, ${ac.primary}, ${ac.secondary})` }} />
+                      <p className="text-xs text-white/50">Elige color principal y color secundario.</p>
+                    </div>
+                    {(["primary", "secondary"] as const).map((k) => (
+                      <div key={k} className="mb-2 flex flex-wrap items-center gap-2">
+                        <span className="w-20 text-[11px] text-white/45">{k === "primary" ? "Principal" : "Secundario"}</span>
+                        {sw.map((c) => (
+                          <button key={c} aria-label={c} onClick={() => setAwayKit({ ...ac, [k]: c })}
+                                  className={`h-7 w-7 rounded-full border-2 ${ac[k] === c ? "border-white" : "border-white/20"}`} style={{ background: c }} />
+                        ))}
+                      </div>
+                    ))}
+                  </div>
+                );
+              })()}
+            </Card>
+
             <Card title="Estadio" subtitle={club.stadium.nickname ? `${club.stadium.name} · «${club.stadium.nickname}»` : club.stadium.name}>
               <div className="mb-3 h-2 rounded-full" style={{ background: club.stadium.standColor ?? club.colors.primary }} />
               <div className="grid grid-cols-3 gap-3 text-center">

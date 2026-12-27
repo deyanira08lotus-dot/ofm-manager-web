@@ -140,6 +140,17 @@ export function fairTicketPrice(club: Club): number {
   return Math.round(14 + club.reputation * 0.42 + (club.division === 1 ? 12 : 0));
 }
 
+/** Racha actual: positiva = victorias seguidas, negativa = derrotas seguidas */
+export function currentStreak(club: Club): number {
+  const r = club.recent ?? "";
+  if (!r) return 0;
+  const last = r[r.length - 1];
+  if (last === "E") return 0;
+  let n = 0;
+  for (let i = r.length - 1; i >= 0 && r[i] === last; i--) n++;
+  return last === "G" ? n : -n;
+}
+
 export function matchdayIncome(club: Club, opts: { rivalRating: number; seed: string }): MatchdayIncome {
   const rng = new Rng(opts.seed);
   const fair = fairTicketPrice(club);
@@ -152,7 +163,9 @@ export function matchdayIncome(club: Club, opts: { rivalRating: number; seed: st
     (club.fanbase.loyalty / 100) * 0.18 +
     (opts.rivalRating / 100) * 0.14;
   const pitchBoost = 1 + ((club.facilities.pitch?.level ?? 1) - 1) * 0.035;
-  const occupancy = Math.max(0.18, Math.min(1, interest * priceEffect * pitchBoost * rng.float(0.93, 1.07)));
+  const streak = currentStreak(club);
+  const streakBoost = streak >= 3 ? 1 + Math.min(0.12, (streak - 2) * 0.04) : streak <= -3 ? 1 - Math.min(0.15, (-streak - 2) * 0.05) : 1;
+  const occupancy = Math.max(0.18, Math.min(1, interest * priceEffect * pitchBoost * streakBoost * rng.float(0.93, 1.07)));
   const attendance = Math.round(club.stadium.capacity * occupancy);
 
   const genShare = club.stadium.seats.general / Math.max(1, club.stadium.capacity);
@@ -479,6 +492,7 @@ export function applyResultEffects(club: Club, result: "win" | "draw" | "loss", 
       sp.goal = newSponsorGoal(sp.weekly, sp.name, g.completed + 1);
     }
   }
+  next.recent = ((next.recent ?? "") + (result === "win" ? "G" : result === "draw" ? "E" : "P")).slice(-8);
   next.record = {
     ...next.record,
     played: next.record.played + 1,

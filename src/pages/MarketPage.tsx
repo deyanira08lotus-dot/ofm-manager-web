@@ -43,8 +43,9 @@ function topAttrs(p: Listing["player"]): [keyof Listing["player"]["attributes"],
 export default function MarketPage() {
   const {
     club, players, market, bid, signPlayer, buyLoanOption, listForSale, unlist, toggleLoan,
-    acceptOffer, rejectOffer, renewContract, answerRumor,
+    acceptOffer, rejectOffer, renewContract, answerRumor, swapPlayer,
   } = useGame();
+  const [swapId, setSwapId] = useState("");
 
   const [tab, setTab] = useState<"buscar" | "ofertas" | "rumores" | "vender" | "historial">("buscar");
   const [f, setF] = useState<MarketFilters>(DEFAULT_FILTERS);
@@ -650,6 +651,25 @@ export default function MarketPage() {
                       disabled={busy || club.finances.balance < clausePriceOf(target)}>
                 Pagar cláusula y fichar ya · {money(clausePriceOf(target))}
               </Button>
+            )}
+            {target.kind === "transfer" && negotiation?.status !== "agreed" && (
+              <div className="rounded-xl border border-white/10 p-3 text-xs">
+                <p className="mb-1 font-semibold text-white/70">🔄 Trueque: entrega un jugador a cambio</p>
+                <p className="mb-2 text-white/45">Cuenta el 85% de su valor como pago; si falta, pagas la diferencia.</p>
+                <Select value={swapId} onChange={(e) => setSwapId(e.target.value)}>
+                  <option value="">Elegir jugador a entregar…</option>
+                  {[...players].sort((a, b) => b.value - a.value).map((p) => (
+                    <option key={p.id} value={p.id}>{p.name} · {p.overall} · {money(Math.round(p.value * 0.85))}</option>
+                  ))}
+                </Select>
+                <Button size="sm" className="mt-2 w-full" disabled={busy || !swapId} onClick={async () => {
+                  setBusy(true);
+                  try {
+                    const err = await swapPlayer(target.id, swapId);
+                    if (err) setMsg({ text: err, ok: false }); else { feedback.coin(); setTarget(null); setMsg(null); setSwapId(""); }
+                  } finally { setBusy(false); }
+                }}>Proponer trueque</Button>
+              </div>
             )}
           </div>
         )}

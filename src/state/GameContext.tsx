@@ -141,6 +141,7 @@ interface GameState {
   /* FASE 3 */
   upgradeFacility(key: string): Promise<string | null>;
   setTicketPrice(price: number): Promise<void>;
+  setAwayKit(colors: { primary: string; secondary: string }): Promise<void>;
   setStadiumLook(look: { name?: string; nickname?: string; standColor?: string }): Promise<void>;
   signSponsor(offer: SponsorOffer): Promise<void>;
   requestBudget(): Promise<number>;
@@ -149,6 +150,7 @@ interface GameState {
   bid(listingId: string, offer: BidInput): Promise<BidResult | null>;
   signPlayer(listingId: string, viaClause?: boolean): Promise<string | null>;
   /* Misiones diarias */
+  swapPlayer(listingId: string, ownPlayerId: string): Promise<string | null>;
   refreshMissions(): Promise<void>;
   refreshChallenge(): Promise<void>;
   claimWeeklyChallenge(): Promise<{ error: string | null; reward: number }>;
@@ -1369,6 +1371,13 @@ export function GameProvider({ children }: { children: ReactNode }) {
         return null;
       },
 
+      async setAwayKit(colors) {
+        if (!club) return;
+        const updated = { ...club, awayColors: colors, updatedAt: Date.now() };
+        setClub(updated);
+        await backend.saveClub(updated);
+      },
+
       async setStadiumLook(look) {
         if (!club) return;
         const name = look.name !== undefined ? look.name.trim().slice(0, 30) || club.stadium.name : club.stadium.name;
@@ -1501,6 +1510,46 @@ export function GameProvider({ children }: { children: ReactNode }) {
           id: uid("news"), clubId: club.id, date: gameNow().toISOString(), category: "mercado",
           title: `Fichaje cerrado: ${res.player.name}`,
           body: `${res.player.name} (${res.player.age} años, ${res.player.position}, nivel ${res.player.overall}) llega procedente del ${res.record?.otherClub}. Operación: ${res.record?.amount ? `${Math.round(res.record.amount).toLocaleString("es-ES")} €` : "libre"}. Ficha: ${Math.round(res.player.contract.wage).toLocaleString("es-ES")} €/semana.`,
+          read: false, important: true,
+        };
+        setNews((prev) => [item, ...prev]);
+        backend.addNews(club.id, item).catch(() => {});
+        return null;
+      },
+
+      async swapPlayer(listingId, ownPlayerId) {
+        if (!club || !market) return "Sin club";
+        const listing = market.listings.find((l) => l.id === listingId);
+        const own = rawPlayers.find((p) => p.id === ownPlayerId);
+        if (!listing || !own) return "La operación ya no es posible.";
+        if (listing.kind !== "transfer") return "El trueque solo vale para traspasos.";
+        if (rawPlayers.length <= 16) return "Plantilla demasiado corta para entregar a un jugador.";
+        const credit = Math.round(own.value * 0.85);
+        const ask = listing.askingPrice;
+        if (credit < ask * 0.5) return `${own.name} vale poco para este club (te darían ${Math.round(credit).toLocaleString("es-ES")} €). Prueba con un jugador de más valor.`;
+        const cash = Math.max(0, ask - credit);
+        const agreed = {
+          ...market,
+          negotiations: {
+            ...market.negotiations,
+            [listingId]: { listingId, playerId: listing.player.id, rounds: 1, lastBid: cash, lastWage: listing.wageDemand, counterPrice: null, status: "agreed" as const, message: "Trueque", updatedAt: Date.now() },
+          },
+        };
+        const res = completeSigning(agreed, club, rawPlayers.length - 1, listingId);
+        if (res.error || !res.player) return res.error ?? "No se pudo completar el trueque.";
+        const clubAfter = { ...res.club, finances: { ...res.club.finances, ledger: [
+          { date: gameNow().toISOString(), concept: `Trueque: ${own.name} → ${listing.sellerName}`, amount: 0, type: "in" as const },
+          ...res.club.finances.ledger,
+        ].slice(0, 40) } };
+        setMarket(res.market);
+        setClub(clubAfter);
+        setRawPlayers((prev) => [...prev.filter((p) => p.id !== ownPlayerId), res.player!].sort((a, b) => b.overall - a.overall));
+        backend.removePlayer(ownPlayerId).catch(() => {});
+        await Promise.all([backend.addPlayer(res.player), backend.saveClub(clubAfter), backend.saveMarket(res.market)]);
+        const item: NewsItem = {
+          id: uid("news"), clubId: club.id, date: gameNow().toISOString(), category: "mercado",
+          title: `Trueque cerrado: ${own.name} por ${res.player.name}`,
+          body: `El ${listing.sellerName} se queda con ${own.name}${cash > 0 ? ` y recibe ${Math.round(cash).toLocaleString("es-ES")} € más` : ""}. ${res.player.name} ya es de tu club.`,
           read: false, important: true,
         };
         setNews((prev) => [item, ...prev]);

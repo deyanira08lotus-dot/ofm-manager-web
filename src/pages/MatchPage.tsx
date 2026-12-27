@@ -151,7 +151,7 @@ function ReportCard({ match }: { match: MatchResult }) {
 }
 
 export default function MatchPage({ matchId }: { matchId?: string }) {
-  const { matches, lastMatch } = useGame();
+  const { matches, lastMatch, club } = useGame();
   const match: MatchResult | null = useMemo(
     () => (matchId ? matches.find((m) => m.id === matchId) ?? null : lastMatch),
     [matchId, matches, lastMatch]
@@ -231,7 +231,7 @@ export default function MatchPage({ matchId }: { matchId?: string }) {
           </div>
           <div className="flex flex-col items-center gap-2">
             <div className="flex h-14 w-14 items-center justify-center rounded-2xl text-sm font-black text-[#fff] shadow-md"
-                 style={{ background: `linear-gradient(135deg, ${match.away.colors.primary}, ${match.away.colors.secondary})` }}>
+                 style={{ background: `linear-gradient(135deg, ${(match.away.isUser && club?.awayColors ? club.awayColors : match.away.colors).primary}, ${(match.away.isUser && club?.awayColors ? club.awayColors : match.away.colors).secondary})` }}>
               {match.away.short}
             </div>
             <p className="text-center text-xs font-semibold sm:text-sm">{match.away.name}</p>
