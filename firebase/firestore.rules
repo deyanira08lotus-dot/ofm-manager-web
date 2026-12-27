@@ -133,9 +133,11 @@ service cloud.firestore {
          vender (incluidos traspasos entre usuarios de la FASE 12).
          NUNCA atributos, nivel, potencial, valor ni estadísticas. */
       allow update: if isOwner(resource.data.ownerUid)
-                    && onlyFields(['trainingFocus','squadRole','contract','history','morale','clubId','ownerUid','status','origin'])
-                    && unchanged('attributes') && unchanged('overall') && unchanged('potential')
-                    && unchanged('value') && unchanged('stats') && unchanged('careerTotals')
+                    && onlyFields(['trainingFocus','squadRole','contract','history','morale','clubId','ownerUid','status','origin','attributes','overall','value'])
+                    && request.resource.data.overall <= resource.data.overall + 4
+                    && request.resource.data.overall <= request.resource.data.potential + 0.01
+                    && unchanged('potential')
+                    && unchanged('stats') && unchanged('careerTotals')
                     && unchanged('id') && unchanged('seed') && unchanged('birthDate')
                     && unchanged('nationality') && unchanged('position');
       allow delete: if false;
