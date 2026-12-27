@@ -3,6 +3,7 @@
  * El banquillo: cambios, ajustes tácticos y lectura del encuentro.
  */
 import { useEffect, useMemo, useRef, useState } from "react";
+import { speak } from "@/lib/appearance";
 import {
   ArrowRightLeft, Check, ChevronsRight, Flag, Gauge, Loader2, Megaphone, Pause, Play, Radio, Timer, Volume2, VolumeX, Zap,
 } from "lucide-react";
@@ -158,6 +159,17 @@ export default function LiveMatchPage() {
       sfxFinished.current = true;
       if (fresh.length <= 3) { if (crowd.current?.running) vibrate([200, 80, 200]); else feedback.whistle(); }
     }
+  }, [liveMatch]);
+
+  // Lectura en voz alta del relato (si está activada en Ajustes)
+  const spokenEv = useRef(0);
+  useEffect(() => {
+    if (!liveMatch) { spokenEv.current = 0; return; }
+    const evs = liveMatch.events ?? [];
+    const fresh = evs.slice(spokenEv.current);
+    spokenEv.current = evs.length;
+    const last = fresh.filter((e) => e.type !== "info" || /Instrucción|Descanso|Final/i.test(e.text)).slice(-1)[0];
+    if (last && fresh.length <= 3) speak(`Minuto ${last.minute}. ${last.text}`);
   }, [liveMatch]);
 
   useEffect(() => {

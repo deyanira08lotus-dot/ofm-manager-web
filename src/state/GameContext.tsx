@@ -140,6 +140,7 @@ interface GameState {
   /* FASE 3 */
   upgradeFacility(key: string): Promise<string | null>;
   setTicketPrice(price: number): Promise<void>;
+  setStadiumLook(look: { name?: string; nickname?: string; standColor?: string }): Promise<void>;
   signSponsor(offer: SponsorOffer): Promise<void>;
   requestBudget(): Promise<number>;
   /* FASE 4 */
@@ -1363,6 +1364,15 @@ export function GameProvider({ children }: { children: ReactNode }) {
           backend.addNews(club.id, item).catch(() => {});
         }
         return null;
+      },
+
+      async setStadiumLook(look) {
+        if (!club) return;
+        const name = look.name !== undefined ? look.name.trim().slice(0, 30) || club.stadium.name : club.stadium.name;
+        const nickname = look.nickname !== undefined ? look.nickname.trim().slice(0, 20) : club.stadium.nickname;
+        const updated = { ...club, stadium: { ...club.stadium, name, nickname, standColor: look.standColor ?? club.stadium.standColor } };
+        setClub(updated);
+        await backend.saveClub(updated);
       },
 
       async setTicketPrice(price) {

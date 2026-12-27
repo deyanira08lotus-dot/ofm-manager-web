@@ -7,7 +7,7 @@ import { notificationStatus, requestNotifications, usePwa } from "@/lib/pwa";
 import { feedback, setSfxEnabled, setVibrationEnabled, sfxEnabled, vibrationEnabled } from "@/lib/sfx";
 import { backupFileName, buildBackup, parseBackup, restoreBackup, type BackupFile } from "@/lib/backup";
 import { Button, Card } from "@/components/ui";
-import { getFontScale, getTheme, setFontScale, setTheme, type FontScale, type ThemeMode } from "@/lib/appearance";
+import { getColorblind, setColorblind, voiceEnabled, setVoiceEnabled, getFontScale, getTheme, setFontScale, setTheme, type FontScale, type ThemeMode } from "@/lib/appearance";
 import { useGame } from "@/state/GameContext";
 import { firebaseConfig, firebaseConfigured, useCloudFunctions } from "@/lib/firebase";
 import { GAME_CONFIG } from "@/game/config";
@@ -143,6 +143,8 @@ export default function SettingsPage() {
 function AppearanceCard() {
   const [theme, setT] = useState<ThemeMode>(getTheme());
   const [fs, setF] = useState<FontScale>(getFontScale());
+  const [cb, setCb] = useState(getColorblind());
+  const [vo, setVo] = useState(voiceEnabled());
   const pick = (cur: string, val: string, label: string, onClick: () => void) => (
     <button key={val} onClick={onClick}
             className={`flex-1 rounded-xl border px-2 py-2.5 text-sm font-semibold transition ${cur === val ? "border-turf-500 bg-turf-500/15 text-turf-300" : "border-white/10 text-white/60 hover:bg-white/5"}`}>
@@ -166,6 +168,14 @@ function AppearanceCard() {
             {pick(fs, "grande", "Grande", () => { setFontScale("grande"); setF("grande"); })}
             {pick(fs, "muy-grande", "Muy grande", () => { setFontScale("muy-grande"); setF("muy-grande"); })}
           </div>
+        </div>
+        <div>
+          <p className="mb-1.5 text-xs text-white/45">Accesibilidad</p>
+          <div className="flex gap-2">
+            {pick(cb ? "on" : "off", "on", cb ? "🎨 Daltónico: sí" : "🎨 Daltónico: no", () => { setColorblind(!cb); setCb(!cb); })}
+            {pick(vo ? "on" : "off", "on", vo ? "🔊 Voz: sí" : "🔊 Voz: no", () => { const v = !vo; setVoiceEnabled(v); setVo(v); })}
+          </div>
+          <p className="mt-1 text-[11px] text-white/35">Daltónico cambia verde/rojo por azul/naranja. Voz lee en alto el relato de los partidos en vivo.</p>
         </div>
       </div>
     </Card>

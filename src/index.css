@@ -161,3 +161,15 @@ html[data-theme="dark"] *::-webkit-scrollbar-thumb:hover { background: #4d6288; 
 /* ------------------------------------------------------------------ */
 html[data-fs="grande"] { font-size: 18px; }
 html[data-fs="muy-grande"] { font-size: 20px; }
+
+/* MODO DALTÓNICO: el verde pasa a azul y el rojo a naranja (se distinguen sin depender del verde/rojo) */
+html[data-cb="1"] {
+  --color-turf-200: #1d4ed8; --color-turf-300: #2563eb; --color-turf-400: #1d6fe0; --color-turf-500: #1e5fd0; --color-turf-600: #1e40af;
+  --color-emerald-200: #1d4ed8; --color-emerald-300: #2563eb;
+  --color-rose-200: #b45309; --color-rose-300: #c2410c; --color-rose-400: #ea580c;
+}
+html[data-cb="1"][data-theme="dark"] {
+  --color-turf-200: #93c5fd; --color-turf-300: #60a5fa; --color-turf-400: #3b82f6; --color-turf-500: #2563eb; --color-turf-600: #1d4ed8;
+  --color-emerald-200: #93c5fd; --color-emerald-300: #60a5fa;
+  --color-rose-200: #fed7aa; --color-rose-300: #fdba74; --color-rose-400: #fb923c;
+}

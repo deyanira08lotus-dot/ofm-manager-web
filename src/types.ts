@@ -158,6 +158,10 @@ export interface Stadium {
   level: number;
   pitchQuality: number;
   ticketPrice: number;
+  /** Color de las gradas (personalización) */
+  standColor?: string;
+  /** Apodo del estadio, p. ej. "La Caldera" */
+  nickname?: string;
   seats: { general: number; premium: number; vip: number };
   upgrading: null | { toLevel: number; finishesAt: string; cost: number };
 }
@@ -183,10 +187,21 @@ export interface Finances {
   transferBudget: number;
   weeklyIncome: number;
   weeklyExpense: number;
-  sponsorship: { name: string; weekly: number; expires: string } | null;
+  sponsorship: { name: string; weekly: number; expires: string; goal?: SponsorGoal } | null;
   ledger: { date: string; concept: string; amount: number; type: "in" | "out" }[];
   /** Momento (ms de tiempo de juego) hasta el que se han cobrado las semanas */
   lastProcessedAt?: number;
+}
+
+/** Objetivo opcional del patrocinador: cumplirlo da una prima extra */
+export interface SponsorGoal {
+  kind: "wins" | "unbeaten";
+  target: number;
+  progress: number;
+  bonus: number;
+  done: boolean;
+  /** Veces que se ha cumplido (el objetivo se renueva) */
+  completed: number;
 }
 
 export interface Fanbase {

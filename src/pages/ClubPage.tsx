@@ -23,7 +23,9 @@ const TABS = [
 ];
 
 export default function ClubPage() {
-  const { club, players, staff, upgradeFacility, setTicketPrice } = useGame();
+  const { club, players, staff, upgradeFacility, setTicketPrice, setStadiumLook } = useGame();
+  const [stName, setStName] = useState<string | null>(null);
+  const [stNick, setStNick] = useState<string | null>(null);
   const [tab, setTab] = useState("resumen");
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -74,7 +76,8 @@ export default function ClubPage() {
           </div>
 
           <div className="grid gap-5 lg:grid-cols-2">
-            <Card title="Estadio" subtitle={club.stadium.name}>
+            <Card title="Estadio" subtitle={club.stadium.nickname ? `${club.stadium.name} · «${club.stadium.nickname}»` : club.stadium.name}>
+              <div className="mb-3 h-2 rounded-full" style={{ background: club.stadium.standColor ?? club.colors.primary }} />
               <div className="grid grid-cols-3 gap-3 text-center">
                 {[
                   ["General", club.stadium.seats.general],
@@ -121,6 +124,23 @@ export default function ClubPage() {
                     })}
                   </div>
                   <p className="mt-2 text-[10px] text-white/35">Un precio por encima del justo da más caja, pero enfría a la afición. Uno bajo la contenta.</p>
+                </div>
+                <div className="rounded-xl border border-white/8 bg-ink-900/50 p-3 text-xs">
+                  <p className="mb-2 font-semibold text-white/70">🎨 Personalizar estadio</p>
+                  <input value={stName ?? club.stadium.name} onChange={(e) => setStName(e.target.value)} maxLength={30} placeholder="Nombre del estadio"
+                         className="mb-2 w-full rounded-lg border border-white/10 bg-transparent px-3 py-2 text-sm" />
+                  <input value={stNick ?? club.stadium.nickname ?? ""} onChange={(e) => setStNick(e.target.value)} maxLength={20} placeholder="Apodo (ej. La Caldera)"
+                         className="mb-2 w-full rounded-lg border border-white/10 bg-transparent px-3 py-2 text-sm" />
+                  <div className="mb-2 flex flex-wrap gap-2">
+                    {[club.colors.primary, club.colors.secondary, "#dc2626", "#2563eb", "#16a34a", "#f59e0b", "#7c3aed", "#0f172a"].map((c) => (
+                      <button key={c} aria-label={`Color ${c}`} onClick={() => setStadiumLook({ standColor: c })}
+                              className={`h-8 w-8 rounded-full border-2 ${(club.stadium.standColor ?? club.colors.primary) === c ? "border-white" : "border-white/15"}`} style={{ background: c }} />
+                    ))}
+                  </div>
+                  <Button size="sm" className="w-full" disabled={stName === null && stNick === null}
+                          onClick={async () => { await setStadiumLook({ name: stName ?? undefined, nickname: stNick ?? undefined }); setStName(null); setStNick(null); }}>
+                    Guardar nombre y apodo
+                  </Button>
                 </div>
                 <Button variant="outline" className="w-full" onClick={() => navigate("/finanzas")}>
                   <Ticket size={14} /> Gestionar entradas y patrocinios

@@ -147,6 +147,17 @@ export default function FinancePage() {
               <p className="text-lg font-bold">{club.finances.sponsorship.name}</p>
               <p className="mt-1 text-sm text-emerald-300">{money(club.finances.sponsorship.weekly)} / semana</p>
               <p className="mt-1 text-xs text-white/40">Vence el {formatGameDate(club.finances.sponsorship.expires, { long: true })}</p>
+              {club.finances.sponsorship.goal && (() => {
+                const g = club.finances.sponsorship!.goal!;
+                return (
+                  <div className="mt-3 rounded-xl border border-amber-500/25 bg-amber-500/8 p-3 text-xs">
+                    <p className="font-bold text-amber-600">🎯 Objetivo del patrocinador</p>
+                    <p className="mt-1 text-white/65">{g.kind === "wins" ? `Gana ${g.target} partidos` : `Encadena ${g.target} partidos sin perder`} y cobra una prima de <b>{money(g.bonus)}</b>.</p>
+                    <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-white/10"><div className="h-full bg-amber-500" style={{ width: `${Math.min(100, (g.progress / g.target) * 100)}%` }} /></div>
+                    <p className="mt-1 text-white/45">{g.progress}/{g.target}{g.completed > 0 ? ` · cumplido ${g.completed} ${g.completed === 1 ? "vez" : "veces"}` : ""}</p>
+                  </div>
+                );
+              })()}
             </div>
           ) : (
             <p className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-200">

@@ -416,12 +416,21 @@ export function setTicketPrice(club: Club, price: number): Club {
   return next;
 }
 
+/** Objetivo de patrocinador: alterna victorias / racha sin perder */
+export function newSponsorGoal(weekly: number, salt: string, completed: number): import("@/types").SponsorGoal {
+  const wins = (salt.length + completed) % 2 === 0;
+  return wins
+    ? { kind: "wins", target: 4, progress: 0, bonus: Math.round((weekly * 3) / 100) * 100, done: false, completed }
+    : { kind: "unbeaten", target: 5, progress: 0, bonus: Math.round((weekly * 4) / 100) * 100, done: false, completed };
+}
+
 export function signSponsor(club: Club, offer: SponsorOffer): Club {
   const next: Club = JSON.parse(JSON.stringify(club));
   next.finances.sponsorship = {
     name: offer.name,
     weekly: offer.weekly,
     expires: addDays(gameNow(), offer.years * 365).toISOString(),
+    goal: newSponsorGoal(offer.weekly, offer.id, 0),
   };
   next.finances.balance += offer.signingBonus;
   next.finances.ledger = [
@@ -456,6 +465,20 @@ export function applyResultEffects(club: Club, result: "win" | "draw" | "loss", 
   next.fanbase.loyalty = Math.max(5, Math.min(100, next.fanbase.loyalty + satDelta * 0.25));
   next.board.confidence = Math.max(0, Math.min(100, next.board.confidence + confDelta));
   next.reputation = Math.max(1, Math.min(100, next.reputation + repDelta));
+  const sp = next.finances.sponsorship;
+  if (sp && !sp.goal) sp.goal = newSponsorGoal(sp.weekly, sp.name, 0);
+  if (sp?.goal) {
+    const g = sp.goal;
+    g.progress = g.kind === "wins" ? g.progress + (result === "win" ? 1 : 0) : result === "loss" ? 0 : g.progress + 1;
+    if (g.progress >= g.target) {
+      next.finances.balance += g.bonus;
+      next.finances.ledger = [
+        { date: gameNow().toISOString(), concept: `Prima por objetivo: ${sp.name}`, amount: g.bonus, type: "in" as const },
+        ...next.finances.ledger,
+      ].slice(0, 40);
+      sp.goal = newSponsorGoal(sp.weekly, sp.name, g.completed + 1);
+    }
+  }
   next.record = {
     ...next.record,
     played: next.record.played + 1,
