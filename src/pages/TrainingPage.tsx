@@ -9,6 +9,9 @@ import { ATTRIBUTE_LABELS, GROUP_COLORS, POSITION_MAP } from "@/game/data/traits
 import { formLabel, moraleLabel } from "@/game/format";
 import { countryFlag } from "@/game/data/countries";
 import type { AttributeKey } from "@/types";
+import { PRESEASON_CAMPS, preseasonCost, preseasonOpen } from "@/game/training";
+import { gameNow } from "@/game/time";
+import { money } from "@/game/format";
 
 const FOCUS = [
   { key: "General", desc: "Reparto equilibrado entre todas las áreas.", icon: "⚖️" },
@@ -21,7 +24,9 @@ const FOCUS = [
 ];
 
 export default function TrainingPage() {
-  const { club, players, staff, staffEffects, saveTraining, setPlayerTraining } = useGame();
+  const { club, players, staff, staffEffects, saveTraining, setPlayerTraining, startPreseason } = useGame();
+  const [campMsg, setCampMsg] = useState<{ text: string; ok: boolean } | null>(null);
+  const [campBusy, setCampBusy] = useState(false);
   const [draft, setDraft] = useState(club ? { ...club.training } : { intensity: 55, focus: "General" });
   const [saved, setSaved] = useState(false);
   if (!club) return null;
@@ -135,6 +140,38 @@ export default function TrainingPage() {
           </Card>
         </div>
       </div>
+
+      <Card title="Campo de pretemporada" subtitle="Tres semanas de trabajo intenso, una vez por temporada (julio y agosto)">
+        {(() => {
+          const open = preseasonOpen(gameNow());
+          const done = club.training.preseasonSeason === club.seasonId;
+          const cost = preseasonCost(club.finances.weeklyIncome, club.finances.weeklyExpense);
+          return (
+            <div className="space-y-3">
+              <p className="text-xs text-white/50">
+                Coste: <b>{money(cost)}</b> · {done ? "Ya lo hiciste esta temporada." : open ? "Disponible ahora." : "Se abre en julio y agosto."}
+              </p>
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                {PRESEASON_CAMPS.map((c) => (
+                  <button key={c.key} disabled={!open || done || campBusy}
+                          onClick={async () => {
+                            setCampBusy(true);
+                            const err = await startPreseason(c.key);
+                            setCampMsg(err ? { text: err, ok: false } : { text: "Campo completado: revisa las noticias.", ok: true });
+                            setCampBusy(false);
+                          }}
+                          className="rounded-xl border border-white/8 bg-ink-900/50 p-3 text-left transition hover:border-turf-500/50 disabled:opacity-40">
+                    <span className="text-lg">{c.icon}</span>
+                    <p className="mt-1 text-sm font-semibold">{c.label}</p>
+                    <p className="mt-0.5 text-[11px] leading-snug text-white/40">{c.desc}</p>
+                  </button>
+                ))}
+              </div>
+              {campMsg && <p className={`text-xs ${campMsg.ok ? "text-emerald-300" : "text-rose-300"}`}>{campMsg.text}</p>}
+            </div>
+          );
+        })()}
+      </Card>
 
       <Card dense title="Entrenamiento individual" subtitle="Atributo prioritario de cada jugador">
         <div className="overflow-x-auto">

@@ -38,6 +38,8 @@ export interface PlayInfo {
   assisterId?: string;
   keeperId?: string;
   label?: string;
+  /** Balón parado: la jugada se anima con su propia puesta en escena */
+  set?: "corner" | "freekick" | "penalty";
   seed: number;
 }
 
@@ -250,6 +252,7 @@ export class PitchEngine {
     if (mine.length < 6) return;
     this.holderSide = side;
     this.stepT = 0;
+    if (play.set || play.outcome === "corner") { this.playSet(play, ms, mine, foe, rnd); return; }
 
     const ofRole = (r: Role[]) => mine.filter((p) => r.includes(p.role));
     const pick = <T,>(arr: T[], not: string[] = []) => {
@@ -378,7 +381,7 @@ export class PitchEngine {
       const gx = W / 2 + (rnd() - 0.5) * 8;
       raw.push({ k: "hold", pid: shooter.id, dur: 0.35 });
       raw.push({ k: "shot", pid: shooter.id, outcome: play.outcome, dur: 1.1, keeperId: play.keeperId, gx });
-      raw.push({ k: "hold", dur: play.outcome === "goal" ? 3 : play.outcome === "corner" ? 1.8 : 1.4 });
+      raw.push({ k: "hold", dur: play.outcome === "goal" ? 3 : 1.4 });
       if (play.outcome === "goal") raw.push({ k: "reset", dur: 0.2 });
     } else {
       const lastP = chain[chain.length - 1];
@@ -401,6 +404,90 @@ export class PitchEngine {
 
     if (play.label) this.tag = { text: play.label, until: this.now + ms };
     void dir;
+  }
+
+  /** Puesta en escena de córners, tiros libres y penales */
+  private playSet(play: PlayInfo, ms: number, mine: P[], foe: P[], rnd: () => number) {
+    const side = play.side;
+    const kind = play.set ?? "corner";
+    const goalY = this.goalPoint(side).y;
+    const inward = side === this.bottom ? 1 : -1; // desde la línea de gol hacia la cancha
+    const ay = (d: number) => goalY + inward * d;
+    const field = mine.filter((p) => p.role !== "G");
+    const foeField = foe.filter((p) => p.role !== "G");
+    const foeGk = foe.find((p) => p.role === "G");
+    const hold = (p: P, x: number, y: number, fast = true) => { p.ov = { x: clamp(x, 3.5, W - 3.5), y: clamp(y, TOP + 1, BOT - 1), until: this.now + ms + 500, fast }; };
+    const byId = (id?: string) => (id ? this.players.get(id) : undefined);
+    const raw: Step[] = [];
+    const tag = kind === "penalty" ? "¡PENAL!" : kind === "freekick" ? "Tiro libre" : "Córner";
+    const shotOutcome: Outcome = play.outcome === "corner" ? "none" : play.outcome;
+    const gx = W / 2 + (rnd() - 0.5) * 9;
+
+    if (kind === "penalty") {
+      const shooter = byId(play.shooterId) ?? field.sort((a, b) => b.baseD - a.baseD)[0];
+      hold(shooter, W / 2, ay(11));
+      const others = [...field.filter((p) => p.id !== shooter.id), ...foeField];
+      others.forEach((p, i) => hold(p, W / 2 + (i % 2 ? 1 : -1) * (9 + Math.floor(i / 2) * 3.4), ay(17.5 + (i % 3) * 1.6)));
+      if (foeGk) hold(foeGk, W / 2, goalY + -inward * -0.8);
+      raw.push({ k: "hold", pid: shooter.id, dur: 2.2 });
+      raw.push({ k: "shot", pid: shooter.id, outcome: shotOutcome === "none" ? "miss" : shotOutcome, dur: 0.9, keeperId: play.keeperId, gx });
+      raw.push({ k: "hold", dur: shotOutcome === "goal" ? 3 : 1.4 });
+      if (shotOutcome === "goal") raw.push({ k: "reset", dur: 0.2 });
+    } else if (kind === "freekick") {
+      const shooter = byId(play.shooterId) ?? field[Math.floor(rnd() * field.length)];
+      const spotX = W / 2 + (rnd() - 0.5) * 26;
+      const spotD = 20 + rnd() * 8;
+      hold(shooter, spotX, ay(spotD + 2));
+      // barrera de cuatro rivales a 9 m de la pelota, en la línea del arco
+      const wall = [...foeField].sort((a, b) => Math.hypot(a.x - spotX, a.y - ay(spotD)) - Math.hypot(b.x - spotX, b.y - ay(spotD))).slice(0, 4);
+      wall.forEach((p, i) => hold(p, spotX + (W / 2 - spotX) * 0.2 + (i - 1.5) * 1.9, ay(spotD - 8.5)));
+      const rest = [...field.filter((p) => p.id !== shooter.id), ...foeField.filter((p) => !wall.includes(p))];
+      rest.forEach((p, i) => hold(p, W / 2 + ((i % 6) - 2.5) * 5, ay(9 + (i % 3) * 3.2)));
+      if (foeGk) hold(foeGk, W / 2 + (spotX - W / 2) * 0.12, goalY + inward * 1.2);
+      raw.push({ k: "hold", pid: shooter.id, dur: 2.0 });
+      raw.push({ k: "shot", pid: shooter.id, outcome: shotOutcome === "none" ? "miss" : shotOutcome, dur: 1.2, keeperId: play.keeperId, gx });
+      raw.push({ k: "hold", dur: shotOutcome === "goal" ? 3 : 1.4 });
+      if (shotOutcome === "goal") raw.push({ k: "reset", dur: 0.2 });
+    } else {
+      // Córner
+      const left = rnd() < 0.5;
+      const cx = left ? 2 : W - 2;
+      const taker = byId(play.assisterId) ?? [...field].sort((a, b) => Math.abs(a.baseX - (left ? 0 : 1)) - Math.abs(b.baseX - (left ? 0 : 1)))[0];
+      hold(taker, cx, ay(0.8));
+      const header = byId(play.shooterId && play.shooterId !== taker.id && play.set ? play.shooterId : undefined)
+        ?? [...field.filter((p) => p.id !== taker.id)].sort((a, b) => b.baseD - a.baseD)[Math.floor(rnd() * 3)] ?? field[0];
+      const box = field.filter((p) => p.id !== taker.id);
+      box.forEach((p, i) => {
+        if (p.id === header.id) { hold(p, W / 2 + (left ? 3 : -3), ay(7.5)); return; }
+        if (p.role === "D" && p.baseD < 0.3) { hold(p, W / 2 + (i % 2 ? 7 : -7), ay(30)); return; }
+        hold(p, W / 2 + ((i % 5) - 2) * 4.6, ay(6 + (i % 3) * 3));
+      });
+      foeField.forEach((p, i) => hold(p, W / 2 + ((i % 6) - 2.5) * 3.6, ay(5 + (i % 3) * 3.4)));
+      if (foeGk) hold(foeGk, W / 2 + (left ? -2 : 2), goalY + inward * 2.2);
+      raw.push({ k: "hold", pid: taker.id, dur: 2.0 });
+      raw.push({ k: "pass", from: taker.id, to: header.id, dur: 1.3, arc: 4 });
+      if (play.set && shotOutcome !== "none") {
+        raw.push({ k: "hold", pid: header.id, dur: 0.15 });
+        raw.push({ k: "shot", pid: header.id, outcome: shotOutcome, dur: 0.8, keeperId: play.keeperId, gx });
+        raw.push({ k: "hold", dur: shotOutcome === "goal" ? 3 : 1.4 });
+        if (shotOutcome === "goal") raw.push({ k: "reset", dur: 0.2 });
+      } else {
+        // la defensa despeja
+        const clearer = foeField.sort((a, b) => Math.hypot(a.x - header.x, a.y - header.y) - Math.hypot(b.x - header.x, b.y - header.y))[0];
+        if (clearer) {
+          raw.push({ k: "pass", from: header.id, to: clearer.id, dur: 0.5, arc: 0 });
+          raw.push({ k: "hold", pid: clearer.id, dur: 1.2 });
+        } else raw.push({ k: "hold", dur: 1.2 });
+      }
+    }
+
+    const total = raw.reduce((s, st) => s + st.dur, 0);
+    const k = (ms / 1000) / total;
+    this.steps = raw.map((s) => ({ ...s, dur: Math.max(0.12, s.dur * k) }));
+    this.ball.hid = null;
+    this.beginStep();
+    this.tag = { text: play.label ? `${play.label} · ${tag}` : tag, until: this.now + ms };
+    this.banner = { text: tag, sub: byId(play.shooterId)?.name ?? "", until: this.now + Math.min(ms, 1600), side };
   }
 
   /* ------------------------- Geometría --------------------------- */

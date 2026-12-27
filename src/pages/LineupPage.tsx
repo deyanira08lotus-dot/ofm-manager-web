@@ -275,6 +275,14 @@ export default function LineupPage() {
                   <option value="">Automático</option>
                   {players.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
                 </Select>
+                <Select label="Lanzador de córners" value={tactics.cornerTakerId ?? ""} onChange={(e) => set({ cornerTakerId: e.target.value || null })}>
+                  <option value="">Automático</option>
+                  {players.map((p) => <option key={p.id} value={p.id}>{p.name} · {p.attributes.setPieces}</option>)}
+                </Select>
+                <Select label="Tiros libres" value={tactics.freeKickTakerId ?? ""} onChange={(e) => set({ freeKickTakerId: e.target.value || null })}>
+                  <option value="">Automático</option>
+                  {players.map((p) => <option key={p.id} value={p.id}>{p.name} · {p.attributes.setPieces}</option>)}
+                </Select>
               </div>
             </div>
           </Card>

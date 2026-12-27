@@ -62,6 +62,8 @@ import {
   type CompetitionsState, type CupKind,
 } from "@/game/cups";
 import { squadStrength } from "@/game/players";
+import { ATTRIBUTE_LABELS } from "@/game/data/traits";
+import { trainWeeks, runPreseason, preseasonOpen, preseasonCost, type PreseasonKind } from "@/game/training";
 import {
   buildNotifications, computeManagerStats, DEFAULT_PREFS,
   type ExtendedProfile, type ManagerStats, type Notification, type NotifPrefs,
@@ -110,6 +112,7 @@ interface GameState {
   refresh(): Promise<void>;
   saveTactics(t: Tactics): Promise<void>;
   saveTraining(t: Club["training"]): Promise<void>;
+  startPreseason(kind: PreseasonKind): Promise<string | null>;
   setPlayerTraining(playerId: string, focus: string | null, role: string): Promise<void>;
   markNewsRead(id: string): Promise<void>;
   playMatch(): Promise<MatchResult | null>;
@@ -384,6 +387,59 @@ export function GameProvider({ children }: { children: ReactNode }) {
             lg = { ...recoverConditions(lg, gameDaysElapsed), updatedAt: Date.now() };
             backend.saveLeague(lg).catch(() => {});
           }
+        }
+        /* Entrenamiento: el plan semanal progresa aunque el usuario esté desconectado (1 día real = 3 de juego) */
+        {
+          const tr = c.training;
+          const nowMs = Date.now();
+          if (!tr.lastTrainedAt) {
+            c = { ...c, training: { ...tr, lastTrainedAt: nowMs } };
+            backend.saveTraining(c.id, c.training).catch(() => {});
+          } else {
+            const weeks = Math.min(12, Math.floor((((nowMs - tr.lastTrainedAt) / 86400000) * 3) / 7));
+            if (weeks >= 1) {
+              const eff = computeStaffEffects(st);
+              const res = trainWeeks({
+                players: sorted, focus: tr.focus, intensity: tr.intensity,
+                trainingLevel: c.facilities.trainingGround?.level ?? 1, staffBonus: eff.trainingBonus,
+                medicalLevel: c.facilities.medical?.level ?? 1, weeks, seedKey: `${c.id}:${tr.lastTrainedAt}`,
+              });
+              const byId = new Map(res.players.map((p) => [p.id, p]));
+              const changed = res.players.filter((p, i) => p !== sorted[i]);
+              if (changed.length) {
+                setRawPlayers(res.players.slice().sort((a, b) => b.overall - a.overall));
+                backend.savePlayersBatch(changed).catch(() => {});
+              }
+              if (lg) {
+                const conds = { ...lg.conditions };
+                for (const inj of res.injuries) {
+                  const cur = conds[inj.playerId] ?? { form: 55, morale: 60, fitness: 90 };
+                  if (!cur.injuryDays) conds[inj.playerId] = { ...cur, injuryDays: inj.days, injuryName: "Lesión de entrenamiento" };
+                }
+                if (res.fatigue > 0) {
+                  for (const id of Object.keys(conds)) conds[id] = { ...conds[id], fitness: Math.max(40, conds[id].fitness - Math.min(15, res.fatigue * weeks)) };
+                }
+                lg = { ...lg, conditions: conds, updatedAt: Date.now() };
+                backend.saveLeague(lg).catch(() => {});
+                setLeague(lg);
+              }
+              c = { ...c, training: { ...tr, lastTrainedAt: nowMs } };
+              backend.saveTraining(c.id, c.training).catch(() => {});
+              if (res.gains.length) {
+                const top = [...res.gains].slice(0, 3).map((g) => `${g.name} (+1 ${ATTRIBUTE_LABELS[g.attr] ?? g.attr})`).join(", ");
+                const item: NewsItem = {
+                  id: uid("news"), clubId: c.id, date: gameNow().toISOString(), category: "club",
+                  title: `Entrenamiento: ${res.gains.length} mejoras en la plantilla`,
+                  body: `Tras ${weeks} semana${weeks > 1 ? "s" : ""} de trabajo (${tr.focus}): ${top}${res.gains.length > 3 ? " y más." : "."}${res.injuries.length ? ` Se lesionaron en las sesiones: ${res.injuries.map((i) => i.name).join(", ")}.` : ""}`,
+                  read: false,
+                };
+                setNews((prev) => [item, ...prev]);
+                backend.addNews(c.id, item).catch(() => {});
+              }
+              void byId;
+            }
+          }
+          setClub(c);
         }
         setLeague(lg);
 
@@ -876,6 +932,55 @@ export function GameProvider({ children }: { children: ReactNode }) {
         setClub({ ...club, training: t });
         await backend.saveTraining(club.id, t);
       },
+      async startPreseason(kind) {
+        if (!club) return "Sin club";
+        if (!preseasonOpen(gameNow())) return "La pretemporada solo se puede hacer en julio y agosto.";
+        const seasonId = club.seasonId;
+        if (club.training.preseasonSeason === seasonId) return "Ya hiciste la pretemporada de esta temporada.";
+        const cost = preseasonCost(club.finances.weeklyIncome, club.finances.weeklyExpense);
+        if (club.finances.balance < cost) return "Saldo insuficiente para el campo de pretemporada.";
+        const res = runPreseason({
+          players: rawPlayers, kind, trainingLevel: club.facilities.trainingGround?.level ?? 1,
+          staffBonus: staffEffects.trainingBonus, medicalLevel: club.facilities.medical?.level ?? 1,
+          seedKey: `${club.id}:${seasonId}`,
+        });
+        const label = kind === "fisico" ? "físico" : kind === "tactico" ? "táctico" : kind === "tecnico" ? "técnico" : "de cohesión";
+        const nextClub: Club = JSON.parse(JSON.stringify(club));
+        nextClub.finances.balance -= cost;
+        nextClub.finances.ledger = [{ date: gameNow().toISOString(), concept: `Campo de pretemporada ${label}`, amount: cost, type: "out" as const }, ...nextClub.finances.ledger].slice(0, 40);
+        nextClub.training = { ...nextClub.training, preseasonSeason: seasonId };
+        nextClub.updatedAt = Date.now();
+        const changed = res.players.filter((p, i) => p !== rawPlayers[i]);
+        setRawPlayers(res.players.slice().sort((a, b) => b.overall - a.overall));
+        if (changed.length) backend.savePlayersBatch(changed).catch(() => {});
+        if (league) {
+          const next: LeagueState = JSON.parse(JSON.stringify(league));
+          for (const [id, d] of Object.entries(res.deltas)) {
+            const cur = next.conditions[id] ?? { form: 55, morale: 60, fitness: 90 };
+            next.conditions[id] = { ...cur, fitness: Math.min(100, Math.round(cur.fitness + d.fitness)), form: Math.min(100, cur.form + d.form), morale: Math.min(100, cur.morale + d.morale) };
+          }
+          for (const inj of res.injuries) {
+            const cur = next.conditions[inj.playerId];
+            if (cur && !cur.injuryDays) next.conditions[inj.playerId] = { ...cur, injuryDays: inj.days, injuryName: "Lesión de pretemporada" };
+          }
+          next.updatedAt = Date.now();
+          setLeague(next);
+          backend.saveLeague(next).catch(() => {});
+        }
+        setClub(nextClub);
+        await backend.saveClub(nextClub);
+        await backend.saveTraining(nextClub.id, nextClub.training).catch(() => {});
+        const item: NewsItem = {
+          id: uid("news"), clubId: club.id, date: gameNow().toISOString(), category: "club",
+          title: `Campo de pretemporada ${label}: ${res.gains.length} mejoras`,
+          body: `El plantel trabajó tres semanas lejos de casa. Coste: ${Math.round(cost).toLocaleString("es-ES")} €.${res.injuries.length ? ` Lesionados: ${res.injuries.map((i) => i.name).join(", ")}.` : " Sin lesiones."}`,
+          read: false,
+        };
+        setNews((prev) => [item, ...prev]);
+        backend.addNews(club.id, item).catch(() => {});
+        return null;
+      },
+
       async setPlayerTraining(playerId, focus, role) {
         if (!club) return;
         setRawPlayers((prev) =>

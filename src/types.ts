@@ -195,6 +195,9 @@ export interface Tactics {
   bench: string[];
   captainId: string | null;
   penaltyTakerId: string | null;
+  /** Lanzadores de balón parado (null/ausente = automático) */
+  cornerTakerId?: string | null;
+  freeKickTakerId?: string | null;
 }
 
 export interface Club {
@@ -215,7 +218,7 @@ export interface Club {
   fanbase: Fanbase;
   tactics: Tactics;
   board: { confidence: number; objective: string; patience: number; chairman: string };
-  training: { intensity: number; focus: string };
+  training: { intensity: number; focus: string; lastTrainedAt?: number; preseasonSeason?: string };
   squadSize: number;
   seasonId: string;
   record: { played: number; won: number; drawn: number; lost: number; gf: number; ga: number; points: number };

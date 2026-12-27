@@ -175,9 +175,9 @@ function MatchPitchInner({
       const ms = last.outcome === "none" ? PLAY_MS[speed] * 0.85 : PLAY_MS[speed];
       eng.play(
         {
-          side: last.side, route: last.route, outcome: last.outcome,
+          side: last.side, route: last.route, outcome: last.outcome, set: last.set,
           shooterId: last.shooterId, assisterId: last.assisterId, keeperId: last.keeperId,
-          label: `${state.teams[last.side].short} · ${ROUTE_LABEL[last.route] ?? ""}`,
+          label: last.var ? `${state.teams[last.side].short} · VAR: gol anulado` : `${state.teams[last.side].short} · ${ROUTE_LABEL[last.route] ?? ""}`,
           seed: hash(`${state.id}:${last.minute}:${plays.length}`),
         },
         ms

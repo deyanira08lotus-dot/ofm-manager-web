@@ -61,6 +61,8 @@ export interface Shootout {
 }
 
 export interface LiveMatchState {
+  /** Árbitro del partido: estricto (>1) o permisivo (<1) con las tarjetas */
+  referee?: { name: string; strict: number };
   id: string;
   seed: string;
   date: string;
@@ -122,6 +124,8 @@ export interface LivePlay {
   outcome: "none" | "goal" | "save" | "miss" | "corner";
   /** Jugada a balón parado, si la hubo */
   set?: "corner" | "freekick" | "penalty";
+  /** Gol anulado por el VAR */
+  var?: "offside";
   shooterId?: string;
   assisterId?: string;
   keeperId?: string;
@@ -235,11 +239,13 @@ export function createLiveMatch(input: {
   state.stats.away.possession = 100 - state.stats.home.possession;
   state.possBase = state.stats.home.possession;
 
+  state.referee = pickReferee(input.seed);
+  const refTone = state.referee.strict > 1.12 ? "árbitro estricto" : state.referee.strict < 0.92 ? "árbitro permisivo" : "árbitro de criterio parejo";
   state.events.push({
     minute: 0,
     type: "info",
     side: "none",
-    text: `Todo listo en ${state.neutral ? "campo neutral" : `el estadio del ${input.home.name}`}. ¡Comienza el partido!`,
+    text: `Todo listo en ${state.neutral ? "campo neutral" : `el estadio del ${input.home.name}`}. Dirige ${state.referee.name} (${refTone}). ¡Comienza el partido!`,
     score: [0, 0],
   });
 
@@ -526,6 +532,15 @@ function runShootout(state: LiveMatchState, push: (e: Omit<MatchEvent, "score">)
   state.shootout = { kicks, home: score.home, away: score.away, winner: score.home > score.away ? "home" : "away" };
 }
 
+const REFEREES = ["Martínez", "Rojas", "Fernández", "Silva", "Gómez", "Herrera", "Cáceres", "Torres", "Vargas", "Medina", "Ortega", "Salazar"];
+
+/** Árbitro determinista a partir de la semilla (no consume el RNG del partido) */
+function pickReferee(seed: string): { name: string; strict: number } {
+  let h = 2166136261;
+  for (const ch of `ref:${seed}`) h = Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0;
+  return { name: REFEREES[h % REFEREES.length], strict: Math.round((0.8 + ((h >>> 8) % 1000) / 1000 * 0.45) * 100) / 100 };
+}
+
 function resolveChance(
   state: LiveMatchState,
   side: Side,
@@ -575,6 +590,12 @@ function resolveChance(
   state.stats[side].onTarget++;
   const gkFactor = 1.22 - power[foe].gk / 200;
   if (rng.chance(Math.min(0.62, quality * gkFactor * 1.5))) {
+    // Revisión del VAR: algunos goles se anulan por fuera de juego
+    if (rng.chance(0.07)) {
+      state.plays.push({ minute, side, route, outcome: "miss", shooterId: shooter.player.id, var: "offside" });
+      push({ minute, type: "info", side, playerName: shooter.player.name, text: `VAR revisa el gol de ${shooter.player.name}… ¡ANULADO por fuera de juego!` });
+      return;
+    }
     state.goals[side]++;
     shooter.goals++;
     const others = attackers.filter((s) => s.player.id !== shooter.player.id);
@@ -651,12 +672,14 @@ function resolveSetPiece(
       return [s, (g === "DEF" ? 2.2 : g === "DEL" ? 2.6 : 0.8) * (0.4 + s.player.attributes.heading / 80)] as const;
     }));
     const takers = field.filter((s) => s.player.id !== header.player.id);
-    const taker = takers.length ? rng.weighted(takers.map((s) => [s, 0.4 + (s.player.attributes.setPieces + s.player.attributes.crossing) / 120] as const)) : null;
+    const chosenC = takers.find((s) => s.player.id === state.teams[side].tactics.cornerTakerId);
+    const taker = chosenC ?? (takers.length ? rng.weighted(takers.map((s) => [s, 0.4 + (s.player.attributes.setPieces + s.player.attributes.crossing) / 120] as const)) : null);
     state.stats[side].shots++;
-    const q = clamp(0.1 + (power[side].att - power[foe].def) / 700 + (header.player.attributes.heading - 65) / 600, 0.04, 0.3);
+    const takerQ = taker ? (taker.player.attributes.setPieces + taker.player.attributes.crossing) / 2 : 60;
+    const q = clamp(0.1 + (power[side].att - power[foe].def) / 700 + (header.player.attributes.heading - 65) / 600 + (takerQ - 60) / 900, 0.04, 0.3);
     state.stats[side].xg = Math.round((state.stats[side].xg + q) * 100) / 100;
     if (!rng.chance(0.55)) {
-      state.plays.push({ minute, side, route: "centro", outcome: "miss", set: "corner", shooterId: header.player.id });
+      state.plays.push({ minute, side, route: "centro", outcome: "miss", set: "corner", shooterId: header.player.id, assisterId: taker?.player.id });
       push({ minute, type: "miss", side, playerName: header.player.name, text: `Córner: cabecea ${header.player.name} y la manda por encima del travesaño.` });
       return;
     }
@@ -665,14 +688,15 @@ function resolveSetPiece(
       scoreSetPiece(state, side, header, taker, minute, push,
         taker ? `¡GOL de cabeza de ${header.player.name}! Gran córner de ${taker.player.name}.` : `¡GOL de cabeza de ${header.player.name} tras el córner!`, "corner");
     } else {
-      state.plays.push({ minute, side, route: "centro", outcome: "save", set: "corner", shooterId: header.player.id, keeperId: gk?.player.id });
+      state.plays.push({ minute, side, route: "centro", outcome: "save", set: "corner", shooterId: header.player.id, assisterId: taker?.player.id, keeperId: gk?.player.id });
       if (gk) push({ minute, type: "save", side: foe, playerName: gk.player.name, secondName: header.player.name, text: `¡${gk.player.name} se estira y desvía el cabezazo de ${header.player.name}!` });
     }
     return;
   }
 
   if (kind === "freekick") {
-    const taker = rng.weighted(field.map((s) => [s, 0.3 + Math.pow(((s.player.attributes.setPieces * 0.6 + s.player.attributes.longShots * 0.4) + s.player.attributes.vision) / 100, 3)] as const));
+    const chosenF = field.find((s) => s.player.id === state.teams[side].tactics.freeKickTakerId);
+    const taker = chosenF ?? rng.weighted(field.map((s) => [s, 0.3 + Math.pow(((s.player.attributes.setPieces * 0.6 + s.player.attributes.longShots * 0.4) + s.player.attributes.vision) / 100, 3)] as const));
     state.stats[side].shots++;
     state.stats[side].xg = Math.round((state.stats[side].xg + 0.07) * 100) / 100;
     const r = rng.next();
@@ -697,8 +721,13 @@ function resolveSetPiece(
     return;
   }
 
-  // Penal
-  const taker = rng.weighted(field.map((s) => [s, 0.3 + Math.pow(((s.player.attributes.finishing + s.player.attributes.composure) / 2) / 70, 3)] as const));
+  // Penal: el VAR puede revisar la jugada y anularlo
+  if (rng.chance(0.1)) {
+    push({ minute, type: "info", side, text: `El árbitro señala penal… el VAR revisa la jugada: ¡NO hay penal!` });
+    return;
+  }
+  const chosenP = field.find((s) => s.player.id === state.teams[side].tactics.penaltyTakerId);
+  const taker = chosenP ?? rng.weighted(field.map((s) => [s, 0.3 + Math.pow(((s.player.attributes.finishing + s.player.attributes.composure) / 2) / 70, 3)] as const));
   state.stats[side].shots++;
   state.stats[side].xg = Math.round((state.stats[side].xg + 0.76) * 100) / 100;
   push({ minute, type: "info", side, playerName: taker.player.name, text: `¡PENAL para ${side === "home" ? state.teams.home.name : state.teams.away.name}! Se prepara ${taker.player.name}.` });
@@ -734,12 +763,13 @@ function resolveCard(
     players.map((s) => [s, 0.4 + s.player.attributes.aggression / 55 + (s.player.personality === "Temperamental" ? 1.2 : 0)] as const)
   );
 
-  if (rng.chance(0.022) && offender.yellow === 0) {
+  const strict = state.referee?.strict ?? 1;
+  if (rng.chance(0.022 * strict) && offender.yellow === 0) {
     offender.red = 1;
     offender.onPitch = false;
     state.stats[side].red++;
     push({ minute, type: "card", side, playerName: offender.player.name, text: `¡ROJA DIRECTA! ${offender.player.name} deja al equipo con uno menos.` });
-  } else if (rng.chance(0.16)) {
+  } else if (rng.chance(0.16 * strict)) {
     offender.yellow++;
     state.stats[side].yellow++;
     if (offender.yellow >= 2) {
