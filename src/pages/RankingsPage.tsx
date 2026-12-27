@@ -26,7 +26,9 @@ const TABS = [
 ] as const;
 
 export default function RankingsPage() {
-  const { rankings, club, players, league, national, profile, fame, myRating, loadTopRatings, user } = useGame();
+  const { rankings, club, players, league, national, profile, fame, myRating, loadTopRatings, user, challengeManagerByUid } = useGame();
+  const [duelMsg, setDuelMsg] = useState<{ text: string; ok: boolean } | null>(null);
+  const [duelBusy, setDuelBusy] = useState<string | null>(null);
   const [top, setTop] = useState<FriendlyRating[] | null>(null);
   const [tab, setTab] = useState<(typeof TABS)[number]["key"]>("clubes");
 
@@ -181,7 +183,8 @@ export default function RankingsPage() {
                   <th className="px-2 py-3 text-left">Manager</th>
                   <th className="px-2 py-3 text-center">PJ</th>
                   <th className="px-2 py-3 text-center">V-E-D</th>
-                  <th className="px-4 py-3 text-center">ELO</th>
+                  <th className="px-2 py-3 text-center">ELO</th>
+                  <th className="px-4 py-3 text-right"></th>
                 </tr>
               </thead>
               <tbody>
@@ -194,12 +197,27 @@ export default function RankingsPage() {
                     </td>
                     <td className="px-2 py-2 text-center text-white/55">{r.played}</td>
                     <td className="px-2 py-2 text-center text-white/55">{r.won}-{r.drawn}-{r.lost}</td>
-                    <td className="px-4 py-2 text-center font-black">{r.elo}</td>
+                    <td className="px-2 py-2 text-center font-black">{r.elo}</td>
+                    <td className="px-4 py-2 text-right">
+                      {r.uid !== user?.uid && (
+                        <button disabled={duelBusy === r.uid}
+                                onClick={async () => {
+                                  setDuelBusy(r.uid);
+                                  const e = await challengeManagerByUid(r.uid).catch(() => "No se pudo enviar el desafío.");
+                                  setDuelBusy(null);
+                                  setDuelMsg(e ? { text: e, ok: false } : { text: `Desafío enviado a ${r.managerName}. Sigue en Calendario.`, ok: true });
+                                }}
+                                className="inline-flex items-center gap-1 rounded-lg border border-white/10 px-2 py-1 text-[11px] font-bold hover:bg-white/10 disabled:opacity-40">
+                          <Swords size={12} /> Desafiar
+                        </button>
+                      )}
+                    </td>
                   </tr>
                 ))}
               </tbody>
             </table>
           )}
+          {duelMsg && <p className={`border-t border-white/8 px-4 py-2.5 text-xs ${duelMsg.ok ? "text-turf-300" : "text-rose-300"}`}>{duelMsg.text}</p>}
           {myRating && (
             <p className="border-t border-white/8 px-4 py-3 text-xs text-white/50">
               Tu ELO: <b className="text-white/80">{myRating.elo}</b> · {myRating.played} partido(s)

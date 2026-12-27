@@ -2,7 +2,9 @@
  * src/pages/SettingsPage.tsx — estado de conexión, guía de configuración y datos de la cuenta.
  */
 import { AlertTriangle, CheckCircle2, Cloud, Database, GitBranch, Rocket, Trash2, XCircle } from "lucide-react";
+import { useState } from "react";
 import { Button, Card } from "@/components/ui";
+import { getFontScale, getTheme, setFontScale, setTheme, type FontScale, type ThemeMode } from "@/lib/appearance";
 import { useGame } from "@/state/GameContext";
 import { firebaseConfig, firebaseConfigured, useCloudFunctions } from "@/lib/firebase";
 import { GAME_CONFIG } from "@/game/config";
@@ -26,6 +28,8 @@ export default function SettingsPage() {
         <h1 className="text-2xl font-black">Ajustes y conexión</h1>
         <p className="text-sm text-white/45">Estado del backend, reloj del mundo y guía de publicación.</p>
       </header>
+
+      <AppearanceCard />
 
       <Card title="Tutorial">
         <div className="flex items-center justify-between gap-3">
@@ -123,5 +127,38 @@ export default function SettingsPage() {
         </div>
       </Card>
     </div>
+  );
+}
+
+
+function AppearanceCard() {
+  const [theme, setT] = useState<ThemeMode>(getTheme());
+  const [fs, setF] = useState<FontScale>(getFontScale());
+  const pick = (cur: string, val: string, label: string, onClick: () => void) => (
+    <button key={val} onClick={onClick}
+            className={`flex-1 rounded-xl border px-2 py-2.5 text-sm font-semibold transition ${cur === val ? "border-turf-500 bg-turf-500/15 text-turf-300" : "border-white/10 text-white/60 hover:bg-white/5"}`}>
+      {label}
+    </button>
+  );
+  return (
+    <Card title="Apariencia" subtitle="Se guarda en este dispositivo">
+      <div className="space-y-4">
+        <div>
+          <p className="mb-1.5 text-xs text-white/45">Tema</p>
+          <div className="flex gap-2">
+            {pick(theme, "claro", "☀️ Claro", () => { setTheme("claro"); setT("claro"); })}
+            {pick(theme, "oscuro", "🌙 Oscuro", () => { setTheme("oscuro"); setT("oscuro"); })}
+          </div>
+        </div>
+        <div>
+          <p className="mb-1.5 text-xs text-white/45">Tamaño de letra</p>
+          <div className="flex gap-2">
+            {pick(fs, "normal", "Normal", () => { setFontScale("normal"); setF("normal"); })}
+            {pick(fs, "grande", "Grande", () => { setFontScale("grande"); setF("grande"); })}
+            {pick(fs, "muy-grande", "Muy grande", () => { setFontScale("muy-grande"); setF("muy-grande"); })}
+          </div>
+        </div>
+      </div>
+    </Card>
   );
 }

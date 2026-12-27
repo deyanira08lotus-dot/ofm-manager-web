@@ -225,10 +225,27 @@ export interface Club {
   squadSize: number;
   seasonId: string;
   record: { played: number; won: number; drawn: number; lost: number; gf: number; ga: number; points: number };
+  /** Misiones diarias (se renuevan cada día real) */
+  missions?: DailyMissions;
   trophies: { competition: string; season: string }[];
   createdAt: number;
   updatedAt: number;
 }
+
+export type MissionKind = "play" | "play2" | "win" | "goals" | "sign" | "sell";
+export interface Mission {
+  id: string;
+  kind: MissionKind;
+  label: string;
+  target: number;
+  /** Valor del contador del club al crear la misión (partidos, victorias, goles) */
+  base: number;
+  /** Fecha de juego de creación (para contar operaciones de mercado posteriores) */
+  since: string;
+  reward: number;
+  claimed: boolean;
+}
+export interface DailyMissions { day: string; list: Mission[]; bonusClaimed?: boolean }
 
 /** Metas medibles de la directiva para la temporada */
 export interface BoardGoal {

@@ -17,6 +17,7 @@ import NewsPage from "@/pages/NewsPage";
 import RankingsPage from "@/pages/RankingsPage";
 import RoadmapPage from "@/pages/RoadmapPage";
 import SettingsPage from "@/pages/SettingsPage";
+import MissionsPage from "@/pages/MissionsPage";
 import LineupPage from "@/pages/LineupPage";
 import TrainingPage from "@/pages/TrainingPage";
 import LeaguePage from "@/pages/LeaguePage";
@@ -117,6 +118,7 @@ function Router() {
     case "rankings": page = <RankingsPage />; break;
     case "fases": page = <RoadmapPage />; break;
     case "ajustes": page = <SettingsPage />; break;
+    case "misiones": page = <MissionsPage />; break;
     default: page = SOON[head] ? <ComingSoon slug={head} /> : <DashboardPage />;
   }
 

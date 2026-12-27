@@ -32,6 +32,7 @@ import {
   setTicketPrice as applyTicketPrice, signSponsor as applySponsor, startFacilityUpgrade,
   type SponsorOffer,
 } from "@/game/economy";
+import { claimMission, ensureMissions } from "@/game/missions";
 import {
   acceptOffer as mkAcceptOffer, applyRenewal, completeSigning, createMarket, exerciseBuyOption, payReleaseClause, generateIncomingOffers, returnLoans, returnLoansOut,
   listPlayer as mkListPlayer, refreshMarket, rejectOffer as mkRejectOffer, submitBid,
@@ -134,6 +135,11 @@ interface GameState {
   market: MarketState | null;
   bid(listingId: string, offer: BidInput): Promise<BidResult | null>;
   signPlayer(listingId: string, viaClause?: boolean): Promise<string | null>;
+  /* Misiones diarias */
+  refreshMissions(): Promise<void>;
+  claimDailyMission(id: string): Promise<{ error: string | null; reward: number; bonus: number }>;
+  /** Desafía a otro manager (por su uid) a un amistoso en vivo */
+  challengeManagerByUid(uid: string): Promise<string | null>;
   buyLoanOption(playerId: string): Promise<string | null>;
   listForSale(playerId: string, price: number): Promise<void>;
   unlist(playerId: string): Promise<void>;
@@ -1301,6 +1307,41 @@ export function GameProvider({ children }: { children: ReactNode }) {
         setMarket(res.market);
         await backend.saveMarket(res.market).catch(() => {});
         return res;
+      },
+
+      async refreshMissions() {
+        if (!club) return;
+        const { missions, changed } = ensureMissions(club);
+        if (!changed) return;
+        const next = { ...club, missions, updatedAt: Date.now() };
+        setClub(next);
+        await backend.saveClub(next).catch(() => {});
+      },
+
+      async claimDailyMission(id) {
+        if (!club) return { error: "Sin club", reward: 0, bonus: 0 };
+        const res = claimMission(club, market, id);
+        if (res.error) return { error: res.error, reward: 0, bonus: 0 };
+        setClub(res.club);
+        await backend.saveClub(res.club).catch(() => {});
+        return { error: null, reward: res.reward, bonus: res.bonus };
+      },
+
+      async challengeManagerByUid(targetUid) {
+        if (!club || !user) return "Sin sesión";
+        if (targetUid === user.uid) return "No puedes desafiarte a ti mismo.";
+        const rival = await backend.getClubByOwner(targetUid).catch(() => null);
+        if (!rival) return "No se encontró el club de ese manager.";
+        if (challengesOut.some((c) => c.toClubId === rival.id && c.status === "pendiente")) {
+          return "Ya le enviaste un desafío a ese manager; espera su respuesta.";
+        }
+        const ch = buildChallenge({
+          fromClub: club, fromUid: user.uid, toClubId: rival.id,
+          toClubName: rival.name, toUid: targetUid, fromHome: true,
+        });
+        await backend.sendChallenge(ch);
+        setChallengesOut((prev) => [ch, ...prev]);
+        return null;
       },
 
       async buyLoanOption(playerId) {

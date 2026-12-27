@@ -6,7 +6,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   Bell, Briefcase, Calendar, CalendarDays, ChevronRight, ClipboardList, Coins, Dumbbell, Gavel, GraduationCap,
   Flag, LayoutDashboard, LogOut, Menu, Newspaper, Settings, ShieldCheck, ShieldHalf, ShoppingCart,
-  Sparkles, Star, Swords,
+  Sparkles, Star, Swords, Target,
   MessagesSquare, Radar, Radio, RefreshCw, Trophy, User, Users, WifiOff, X,
 } from "lucide-react";
 import { cn } from "@/utils/cn";
@@ -35,6 +35,7 @@ const NAV: NavItem[] = [
   { to: "/vestuario", label: "Vestuario", icon: <MessagesSquare size={18} /> },
   { to: "/liga", label: "Liga y partidos", icon: <CalendarDays size={18} />, mobile: true },
   { to: "/calendario", label: "Calendario", icon: <Calendar size={18} />, mobile: true },
+  { to: "/misiones", label: "Misiones del día", icon: <Target size={18} /> },
   { to: "/copas", label: "Copas", icon: <Trophy size={18} /> },
   { to: "/torneos", label: "Torneos de managers", icon: <Swords size={18} /> },
   { to: "/ligas-amigos", label: "Ligas con amigos", icon: <Flag size={18} /> },
@@ -187,7 +188,7 @@ export function Layout({ children }: { children: ReactNode }) {
             <div className="min-w-0 flex-1">
               <p className="truncate text-sm font-semibold sm:text-base">{club?.name ?? "Fútbol Manager Online"}</p>
               <p className="truncate text-[11px] text-white/40">
-                {formatGameDate(now)} · Temporada {seasonIdOf(now)} · v8
+                {formatGameDate(now)} · Temporada {seasonIdOf(now)} · v9
               </p>
             </div>
             {club && (
