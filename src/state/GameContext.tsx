@@ -411,6 +411,15 @@ export function GameProvider({ children }: { children: ReactNode }) {
         setMatches(mt);
         setLastMatch(mt[0] ?? null);
 
+        /* Scouting y vestuario se inicializan primero y de forma aislada: si algún
+           paso posterior de la carga falla, estas secciones no se quedan vacías. */
+        try {
+          const sc0 = (await backend.getScouting(c.id)) ?? createScouting(c);
+          setScouting(sc0);
+          const room0 = (await backend.getDressingRoom(c.id)) ?? createDressingRoom(c);
+          setDressingRoom(room0);
+        } catch { /* se reintenta más abajo y con el efecto de respaldo */ }
+
         /* FASE 3 — El mundo económico avanza aunque estés desconectado:
            se cobran las semanas pendientes y se terminan las obras vencidas. */
         const tick = processEconomy(c, sorted, st);
@@ -799,6 +808,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       }
       backend.getRankings().then(setRankings).catch(() => {});
     } catch (e) {
+      console.error("loadEverything", e);
       setError(e instanceof Error ? e.message : "Error cargando los datos");
     } finally {
       setLoadingClub(false);
@@ -822,6 +832,21 @@ export function GameProvider({ children }: { children: ReactNode }) {
     });
     return unsub;
   }, [loadEverything]);
+
+  /* Respaldo: si hay club pero scouting/vestuario siguen vacíos, se crean aquí */
+  useEffect(() => {
+    if (!club) return;
+    if (!scouting) {
+      let sc: ScoutingState | null = null;
+      try { sc = createScouting(club); } catch { sc = null; }
+      if (sc) { setScouting(sc); backend.saveScouting(sc).catch(() => {}); }
+    }
+    if (!dressingRoom) {
+      let room: DressingRoomState | null = null;
+      try { room = createDressingRoom(club); } catch { room = null; }
+      if (room) { setDressingRoom(room); backend.saveDressingRoom(room).catch(() => {}); }
+    }
+  }, [club, scouting, dressingRoom]);
 
   /** Jugadores con condición y estadísticas de la temporada aplicadas */
   const players = useMemo(() => mergePlayers(rawPlayers, league), [rawPlayers, league]);
