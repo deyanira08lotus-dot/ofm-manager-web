@@ -17,6 +17,7 @@ import {
   onPitchPlayers, viewSideOf, type LivePlayerState,
 } from "@/game/livematch";
 import { navigate } from "@/lib/router";
+import { feedback, vibrate } from "@/lib/sfx";
 import { QUICK_CHAT } from "@/game/multiplayer";
 import type { Tactics } from "@/types";
 
@@ -131,6 +132,29 @@ export default function LiveMatchPage() {
     if (liveMatch.minute === 46 && !liveMatch.finished) c.whistle(false);
     if (liveMatch.minute === 45 || liveMatch.minute === 90 || liveMatch.finished) c.whistle(liveMatch.finished);
     c.setIntensity(Math.min(1, (Math.abs(liveMatch.momentum) / 100) + (liveMatch.minute > 75 ? 0.25 : 0)));
+  }, [liveMatch]);
+
+  // Vibración y sonido de la app: gol propio / gol recibido / pitido final
+  const sfxPlays = useRef(0);
+  const sfxFinished = useRef(false);
+  useEffect(() => {
+    if (!liveMatch) { sfxPlays.current = 0; sfxFinished.current = false; return; }
+    const plays = liveMatch.plays ?? [];
+    const fresh = plays.slice(sfxPlays.current);
+    sfxPlays.current = plays.length;
+    if (fresh.length <= 3) {
+      for (const pl of fresh) {
+        if (pl.outcome !== "goal") continue;
+        if (pl.side === (liveMatch.viewSide ?? liveMatch.userSide)) {
+          // el rugido del estadio ya suena si el ambiente está activo
+          if (crowd.current?.running) vibrate([120, 60, 120, 60, 320]); else feedback.goal();
+        } else feedback.concededGoal();
+      }
+    }
+    if (liveMatch.finished && !sfxFinished.current) {
+      sfxFinished.current = true;
+      if (fresh.length <= 3) { if (crowd.current?.running) vibrate([200, 80, 200]); else feedback.whistle(); }
+    }
   }, [liveMatch]);
 
   useEffect(() => {

@@ -18,6 +18,7 @@ import {
 import { formatGameDate, gameNow, realTimeUntil } from "@/game/time";
 import type { Player } from "@/types";
 import { navigate } from "@/lib/router";
+import { rivalStyleOf } from "@/game/rivals";
 import { PARACHUTE, PROMOTION_BONUS, zoneOf } from "@/game/season";
 
 const TABS = [
@@ -213,6 +214,16 @@ export default function LeaguePage() {
             </Button>
           </div>
         </div>
+        {rival && rival.isAi && (() => {
+          const st = rivalStyleOf(rival.id);
+          return (
+            <div className="mt-3 rounded-xl border border-white/10 bg-white/4 p-3 text-xs">
+              <p className="font-bold text-white/80">{st.icon} Informe del rival: {st.label}</p>
+              <p className="mt-0.5 text-white/50">{st.desc}</p>
+              <p className="mt-1.5 text-turf-300"><b>Cómo ganarle:</b> {st.tip}</p>
+            </div>
+          );
+        })()}
         {!playable && next && (
           <p className="mt-3 flex items-center gap-1.5 rounded-lg bg-white/4 px-3 py-2 text-xs text-white/45">
             <Timer size={13} /> El calendario avanza en tiempo real (1 día real = 3 días de juego). Mientras esperas puedes

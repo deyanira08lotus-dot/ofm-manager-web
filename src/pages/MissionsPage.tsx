@@ -7,6 +7,7 @@ import { Bar, Button, Card } from "@/components/ui";
 import { useGame } from "@/state/GameContext";
 import { DAY_BONUS, missionProgress } from "@/game/missions";
 import { money } from "@/game/format";
+import { feedback } from "@/lib/sfx";
 
 export default function MissionsPage() {
   const { club, market, refreshMissions, claimDailyMission } = useGame();
@@ -24,7 +25,7 @@ export default function MissionsPage() {
     try {
       const res = await claimDailyMission(id);
       if (res.error) setMsg({ text: res.error, ok: false });
-      else setMsg({ text: `+${money(res.reward)} a la caja${res.bonus ? ` · ¡Bonus del día +${money(res.bonus)}!` : ""}`, ok: true });
+      else { feedback.coin(); setMsg({ text: `+${money(res.reward)} a la caja${res.bonus ? ` · ¡Bonus del día +${money(res.bonus)}!` : ""}`, ok: true }); }
     } finally { setBusy(null); }
   }
 

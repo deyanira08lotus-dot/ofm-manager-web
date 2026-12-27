@@ -10,6 +10,7 @@
 import { rollRelapse } from "./medical";
 import type { Club, Player, PositionCode, Tactics } from "@/types";
 import { COUNTRY_BY_CODE } from "./data/countries";
+import { styledTactics } from "./rivals";
 import { Rng, uid } from "./rng";
 import { generatePlayer, squadStrength } from "./players";
 import { addDays, gameNow, seasonIdOf } from "./time";
@@ -299,7 +300,7 @@ export function buildAiTeam(club: LeagueClub, country: string, seed: string): Ma
     colors: club.colors,
     starters: squad.slice(0, 11),
     bench: squad.slice(11),
-    tactics: aiTactics(rng),
+    tactics: styledTactics(club.id, rng),
     coachLevel: Math.max(30, Math.min(92, club.rating + rng.int(-6, 8))),
     isUser: false,
   };

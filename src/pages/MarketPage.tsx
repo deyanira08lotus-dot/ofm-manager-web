@@ -17,6 +17,7 @@ import {
   suggestedPrice, type Listing, type MarketFilters,
 } from "@/game/market";
 import { formatGameDate, realTimeUntil } from "@/game/time";
+import { feedback } from "@/lib/sfx";
 import { navigate } from "@/lib/router";
 
 const ALL_STYLES = Array.from(new Set(Object.values(PLAY_STYLES).flat()));
@@ -93,7 +94,7 @@ export default function MarketPage() {
     try {
       const err = await signPlayer(target.id);
       if (err) setMsg({ text: err, ok: false });
-      else { setTarget(null); setMsg(null); }
+      else { feedback.coin(); setTarget(null); setMsg(null); }
     } finally { setBusy(false); }
   }
 
@@ -103,7 +104,7 @@ export default function MarketPage() {
     try {
       const err = await signPlayer(target.id, true);
       if (err) setMsg({ text: err, ok: false });
-      else { setTarget(null); setMsg(null); }
+      else { feedback.coin(); setTarget(null); setMsg(null); }
     } finally { setBusy(false); }
   }
 
@@ -111,6 +112,7 @@ export default function MarketPage() {
     setBusy(true);
     try {
       const err = await buyLoanOption(playerId);
+      if (!err) feedback.coin();
       setMsg(err ? { text: err, ok: false } : { text: "Opción de compra ejercida: el jugador ya es tuyo.", ok: true });
     } finally { setBusy(false); }
   }
@@ -120,6 +122,7 @@ export default function MarketPage() {
     try {
       const err = await acceptOffer(id);
       if (err) setMsg({ text: err, ok: false });
+      else feedback.coin();
     } finally { setBusy(false); }
   }
 

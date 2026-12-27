@@ -2,7 +2,10 @@
  * src/pages/SettingsPage.tsx — estado de conexión, guía de configuración y datos de la cuenta.
  */
 import { AlertTriangle, CheckCircle2, Cloud, Database, GitBranch, Rocket, Trash2, XCircle } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { usePwa } from "@/lib/pwa";
+import { feedback, setSfxEnabled, setVibrationEnabled, sfxEnabled, vibrationEnabled } from "@/lib/sfx";
+import { backupFileName, buildBackup, parseBackup, restoreBackup, type BackupFile } from "@/lib/backup";
 import { Button, Card } from "@/components/ui";
 import { getFontScale, getTheme, setFontScale, setTheme, type FontScale, type ThemeMode } from "@/lib/appearance";
 import { useGame } from "@/state/GameContext";
@@ -20,7 +23,7 @@ const ENV_VARS = [
 ];
 
 export default function SettingsPage() {
-  const { profile, mode, logout } = useGame();
+  const { profile, mode, logout, user, club } = useGame();
 
   return (
     <div className="space-y-5">
@@ -30,6 +33,12 @@ export default function SettingsPage() {
       </header>
 
       <AppearanceCard />
+
+      <SoundCard />
+
+      {user && <BackupCard uid={user.uid} clubName={club?.name ?? null} />}
+
+      <InstallCard />
 
       <Card title="Tutorial">
         <div className="flex items-center justify-between gap-3">
@@ -159,6 +168,163 @@ function AppearanceCard() {
           </div>
         </div>
       </div>
+    </Card>
+  );
+}
+
+
+function BackupCard({ uid, clubName }: { uid: string; clubName: string | null }) {
+  const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [pending, setPending] = useState<BackupFile | null>(null);
+  const [paste, setPaste] = useState("");
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  async function download() {
+    setBusy(true); setMsg(null);
+    try {
+      const b = await buildBackup(uid);
+      const text = JSON.stringify(b);
+      const name = backupFileName({ name: clubName ?? "club" });
+      const blob = new Blob([text], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 4000);
+      setMsg({ text: `Respaldo descargado: ${name}. Guárdalo en un lugar seguro (Drive, WhatsApp, correo).`, ok: true });
+    } catch (e) { setMsg({ text: (e as Error).message, ok: false }); }
+    finally { setBusy(false); }
+  }
+
+  async function copy() {
+    setBusy(true); setMsg(null);
+    try {
+      const b = await buildBackup(uid);
+      await navigator.clipboard.writeText(JSON.stringify(b));
+      setMsg({ text: "Respaldo copiado. Pégalo en un mensaje, nota o correo para guardarlo.", ok: true });
+    } catch { setMsg({ text: "No se pudo copiar. Usa el botón de descargar.", ok: false }); }
+    finally { setBusy(false); }
+  }
+
+  function prepare(text: string) {
+    try { setPending(parseBackup(text)); setMsg(null); }
+    catch (e) { setPending(null); setMsg({ text: (e as Error).message, ok: false }); }
+  }
+
+  async function onFile(f: File | undefined) {
+    if (!f) return;
+    prepare(await f.text());
+    if (fileRef.current) fileRef.current.value = "";
+  }
+
+  async function restore() {
+    if (!pending) return;
+    setBusy(true); setMsg(null);
+    try {
+      await restoreBackup(uid, pending);
+      setMsg({ text: "Respaldo restaurado. Reiniciando el juego…", ok: true });
+      setTimeout(() => window.location.reload(), 1200);
+    } catch (e) { setMsg({ text: (e as Error).message, ok: false }); setBusy(false); }
+  }
+
+  return (
+    <Card title="Respaldo de tu progreso" subtitle="Guarda tu club para no perderlo si cambias de celular">
+      <div className="space-y-3">
+        <div className="flex flex-wrap gap-2">
+          <Button onClick={download} disabled={busy}>Descargar respaldo</Button>
+          <Button variant="outline" onClick={copy} disabled={busy}>Copiar respaldo</Button>
+        </div>
+
+        <div className="border-t border-white/8 pt-3">
+          <p className="mb-2 text-xs font-semibold text-white/60">Restaurar desde un respaldo</p>
+          <input ref={fileRef} type="file" accept=".json,application/json" className="hidden" onChange={(e) => onFile(e.target.files?.[0])} />
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" onClick={() => fileRef.current?.click()} disabled={busy}>Elegir archivo</Button>
+          </div>
+          <textarea value={paste} onChange={(e) => setPaste(e.target.value)} rows={3} placeholder="…o pega aquí el respaldo copiado"
+                    className="mt-2 w-full rounded-xl border border-white/10 bg-white/5 p-2 text-xs outline-none focus:border-turf-500/60" />
+          {paste.trim() && !pending && (
+            <Button size="sm" variant="outline" className="mt-2" onClick={() => prepare(paste)}>Revisar texto pegado</Button>
+          )}
+        </div>
+
+        {pending && (
+          <div className="space-y-2 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs">
+            <p className="font-bold text-amber-200">⚠️ Esto reemplazará tu club actual</p>
+            <p className="text-white/60">
+              Respaldo de <b>{String((pending.data.club as { name?: string }).name ?? "club")}</b> · {pending.data.players.length} jugadores · guardado el{" "}
+              {new Date(pending.exportedAt).toLocaleString("es-CL")}. Lo que tienes ahora se perderá (puedes descargar un respaldo actual antes).
+            </p>
+            <div className="flex gap-2">
+              <Button size="sm" onClick={restore} disabled={busy}>Sí, restaurar</Button>
+              <Button size="sm" variant="ghost" onClick={() => { setPending(null); setPaste(""); }}>Cancelar</Button>
+            </div>
+          </div>
+        )}
+
+        {msg && <p className={`text-xs ${msg.ok ? "text-turf-300" : "text-rose-300"}`}>{msg.text}</p>}
+      </div>
+    </Card>
+  );
+}
+
+
+function SoundCard() {
+  const [snd, setSnd] = useState(sfxEnabled());
+  const [vib, setVib] = useState(vibrationEnabled());
+  const canVibrate = typeof navigator !== "undefined" && "vibrate" in navigator;
+  const row = (label: string, desc: string, on: boolean, toggle: () => void) => (
+    <button onClick={toggle} className="flex w-full items-center justify-between gap-3 rounded-xl border border-white/10 px-3 py-2.5 text-left hover:bg-white/5">
+      <span className="min-w-0">
+        <span className="block text-sm font-semibold">{label}</span>
+        <span className="block text-[11px] text-white/40">{desc}</span>
+      </span>
+      <span className={`shrink-0 rounded-full px-3 py-1 text-xs font-bold ${on ? "bg-turf-500/20 text-turf-300" : "bg-white/8 text-white/40"}`}>{on ? "Activado" : "Silenciado"}</span>
+    </button>
+  );
+  return (
+    <Card title="Sonidos y vibración" subtitle="Se guarda en este dispositivo">
+      <div className="space-y-2">
+        {row("Efectos de sonido", "Monedas al fichar o cobrar, aviso de desafíos y pitido final.", snd, () => {
+          const v = !snd; setSfxEnabled(v); setSnd(v); if (v) feedback.coin();
+        })}
+        {row("Vibración", canVibrate ? "Vibra al marcar un gol, al recibirlo y con los avisos." : "Tu dispositivo no permite vibración desde el navegador.", vib && canVibrate, () => {
+          const v = !vib; setVibrationEnabled(v); setVib(v); if (v) feedback.alert();
+        })}
+      </div>
+      <p className="mt-2 text-[11px] text-white/35">El ambiente del estadio en los partidos en vivo se controla con su propio botón dentro del partido.</p>
+    </Card>
+  );
+}
+
+
+function InstallCard() {
+  const pwa = usePwa();
+  const [msg, setMsg] = useState<string | null>(null);
+  const ua = typeof navigator === "undefined" ? "" : navigator.userAgent;
+  const isIos = /iPhone|iPad|iPod/i.test(ua);
+  const steps = isIos
+    ? ["Abre esta página en Safari (no en otro navegador).", "Toca el botón Compartir (el cuadrado con la flecha hacia arriba).", "Baja y elige «Agregar a pantalla de inicio».", "Toca «Agregar». ¡Listo, tendrás el ícono del juego!"]
+    : ["Abre esta página en Chrome.", "Toca los tres puntos (⋮) de arriba a la derecha.", "Elige «Instalar aplicación» o «Agregar a pantalla principal».", "Confirma con «Instalar». ¡Listo, tendrás el ícono del juego!"];
+  return (
+    <Card title="Instalar como app" subtitle="Ábrela desde tu pantalla de inicio, a pantalla completa">
+      {pwa.installed ? (
+        <p className="text-sm text-turf-300">✅ Ya la tienes instalada en este dispositivo.</p>
+      ) : (
+        <div className="space-y-3">
+          {pwa.installable && (
+            <Button onClick={async () => { const ok = await pwa.install(); setMsg(ok ? "Instalada. Búscala en tu pantalla de inicio." : "Instalación cancelada."); }}>
+              Instalar ahora
+            </Button>
+          )}
+          <p className="text-xs font-semibold text-white/60">{pwa.installable ? "Si el botón no funciona, hazlo a mano:" : isIos ? "Pasos en iPhone / iPad:" : "Pasos en Android:"}</p>
+          <ol className="list-decimal space-y-1 pl-5 text-xs text-white/60">
+            {steps.map((t) => <li key={t}>{t}</li>)}
+          </ol>
+          <p className="text-[11px] text-white/35">Ventajas: abre más rápido, sin barra del navegador y las caras ya descargadas funcionan sin gastar datos.</p>
+          {msg && <p className="text-xs text-turf-300">{msg}</p>}
+        </div>
+      )}
     </Card>
   );
 }

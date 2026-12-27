@@ -1,0 +1,84 @@
+/**
+ * src/game/rivals.ts — Cada club de la IA tiene un estilo de juego reconocible.
+ * El estilo depende solo del id del club, así que no cambia entre partidos:
+ * puedes estudiar al rival y adaptar tu táctica.
+ */
+import type { Tactics } from "@/types";
+import type { Rng } from "./rng";
+
+export type RivalStyleKey = "defensivo" | "contra" | "presion" | "posesion" | "directo" | "ofensivo";
+
+export interface RivalStyle {
+  key: RivalStyleKey;
+  label: string;
+  icon: string;
+  desc: string;
+  /** Cómo ganarle */
+  tip: string;
+}
+
+export const RIVAL_STYLES: Record<RivalStyleKey, RivalStyle> = {
+  defensivo: {
+    key: "defensivo", label: "Muralla defensiva", icon: "🧱",
+    desc: "Se encierra atrás con muchos defensas y juega con poco riesgo.",
+    tip: "Ten paciencia: pases cortos, abre el campo por las bandas y prueba remates de media distancia. Evita los pelotazos.",
+  },
+  contra: {
+    key: "contra", label: "Contraataque letal", icon: "⚡",
+    desc: "Espera atrás y sale muy rápido cuando recupera el balón.",
+    tip: "No subas demasiado a tus laterales y deja a un mediocentro de contención. Presiona alto para robar cerca de su área.",
+  },
+  presion: {
+    key: "presion", label: "Presión alta", icon: "🔥",
+    desc: "Presiona sin descanso desde la salida y busca robar arriba.",
+    tip: "Sal con pases rápidos y juego directo para saltar su presión. Cuida el físico: se cansa pronto, aguanta y aprovecha el final.",
+  },
+  posesion: {
+    key: "posesion", label: "Dueño del balón", icon: "🎯",
+    desc: "Toque a toque, quiere tener la pelota y dominar el medio.",
+    tip: "Cierra los espacios en el medio, presiona a su creador y espera el contraataque. No te desordenes persiguiendo la pelota.",
+  },
+  directo: {
+    key: "directo", label: "Juego directo", icon: "🚀",
+    desc: "Balones largos al área y mucha pelea por el juego aéreo.",
+    tip: "Pon centrales altos y fuertes por arriba y mantén la línea defensiva baja. Gana las segundas jugadas.",
+  },
+  ofensivo: {
+    key: "ofensivo", label: "Ataque total", icon: "⚔️",
+    desc: "Va con todo al frente y deja huecos a su espalda.",
+    tip: "Defiéndete ordenado y castiga con pelotas rápidas a la espalda de sus defensas. Un gol temprano los desordena.",
+  },
+};
+
+const ORDER: RivalStyleKey[] = ["defensivo", "contra", "presion", "posesion", "directo", "ofensivo"];
+
+function hash(s: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return h >>> 0;
+}
+
+/** Estilo fijo de un club (según su id) */
+export function rivalStyleOf(clubId: string): RivalStyle {
+  return RIVAL_STYLES[ORDER[hash(`style:${clubId}`) % ORDER.length]];
+}
+
+/** Táctica de la IA acorde a su estilo (con pequeñas variaciones por partido) */
+export function styledTactics(clubId: string, rng: Rng): Tactics {
+  const k = rivalStyleOf(clubId).key;
+  const base = { lineup: {}, bench: [], captainId: null, penaltyTakerId: null };
+  switch (k) {
+    case "defensivo":
+      return { ...base, formation: "5-3-2", mentality: "Defensiva", tempo: rng.int(35, 50), pressing: rng.int(30, 45), width: rng.int(40, 55), passingStyle: rng.pick(["Corto", "Mixto"]) as Tactics["passingStyle"] };
+    case "contra":
+      return { ...base, formation: rng.pick(["4-4-2", "4-2-3-1"]), mentality: "Equilibrada", tempo: rng.int(65, 80), pressing: rng.int(35, 50), width: rng.int(45, 60), passingStyle: "Directo" };
+    case "presion":
+      return { ...base, formation: "4-3-3", mentality: "Ofensiva", tempo: rng.int(65, 78), pressing: rng.int(72, 90), width: rng.int(55, 70), passingStyle: "Mixto" };
+    case "posesion":
+      return { ...base, formation: rng.pick(["4-3-3", "4-2-3-1"]), mentality: "Equilibrada", tempo: rng.int(40, 55), pressing: rng.int(55, 70), width: rng.int(55, 70), passingStyle: "Corto" };
+    case "directo":
+      return { ...base, formation: rng.pick(["4-4-2", "3-5-2"]), mentality: "Equilibrada", tempo: rng.int(58, 72), pressing: rng.int(40, 55), width: rng.int(45, 60), passingStyle: "Directo" };
+    default:
+      return { ...base, formation: rng.pick(["3-5-2", "4-3-3"]), mentality: "Ofensiva", tempo: rng.int(68, 82), pressing: rng.int(55, 72), width: rng.int(60, 75), passingStyle: rng.pick(["Mixto", "Directo"]) as Tactics["passingStyle"] };
+  }
+}

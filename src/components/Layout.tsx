@@ -16,6 +16,7 @@ import { navigate, useRoute } from "@/lib/router";
 import { money } from "@/game/format";
 import { Modal } from "@/components/ui";
 import { WelcomeTour } from "@/components/WelcomeTour";
+import { feedback } from "@/lib/sfx";
 import { formatGameDate, gameNow, seasonIdOf } from "@/game/time";
 import { countryFlag } from "@/game/data/countries";
 
@@ -114,6 +115,12 @@ export function Layout({ children }: { children: ReactNode }) {
     document.title = duelAlert ? `(!) ${duelAlert.slice(2, 40)}…` : base;
     return () => { document.title = base; };
   }, [duelAlert]);
+  // Aviso con sonido/vibración cuando llega un desafío nuevo
+  const seenChallenges = useRef<number | null>(null);
+  useEffect(() => {
+    if (seenChallenges.current !== null && pendingIn.length > seenChallenges.current) feedback.alert();
+    seenChallenges.current = pendingIn.length;
+  }, [pendingIn.length]);
   const badgeUrl = (profile as { clubBadgeUrl?: string | null } | null)?.clubBadgeUrl ?? null;
   const route = useRoute();
   const [open, setOpen] = useState(false);
@@ -189,7 +196,7 @@ export function Layout({ children }: { children: ReactNode }) {
             <div className="min-w-0 flex-1">
               <p className="truncate text-sm font-semibold sm:text-base">{club?.name ?? "Fútbol Manager Online"}</p>
               <p className="truncate text-[11px] text-white/40">
-                {formatGameDate(now)} · Temporada {seasonIdOf(now)} · v10
+                {formatGameDate(now)} · Temporada {seasonIdOf(now)} · v11
               </p>
             </div>
             {club && (
