@@ -589,13 +589,27 @@ export function GameProvider({ children }: { children: ReactNode }) {
     [players, club]
   );
 
+  // Revisa desafíos nuevos cada minuto
+  useEffect(() => {
+    if (!user) return;
+    const t = window.setInterval(() => {
+      Promise.all([
+        backend.getChallengesFor(user.uid).catch(() => null),
+        backend.getChallengesFrom(user.uid).catch(() => null),
+      ]).then(([ci, co]) => { if (ci) setChallengesIn(ci); if (co) setChallengesOut(co); });
+    }, 60000);
+    return () => window.clearInterval(t);
+  }, [user]);
+
   const notifications = useMemo<Notification[]>(
     () => buildNotifications({
       club, players, league, market, academy, draft, staffMarket, national, competitions,
       offersPending: offersIn.filter((o) => o.status === "pendiente").length,
+      challengesPending: challengesIn.filter((c) => c.status === "pendiente").length,
+      challengesReady: challengesOut.filter((c) => c.status === "aceptada").length,
       news, prefs: notifPrefs,
     }),
-    [club, players, league, market, academy, draft, staffMarket, national, competitions, offersIn, news, notifPrefs]
+    [club, players, league, market, academy, draft, staffMarket, national, competitions, offersIn, challengesIn, challengesOut, news, notifPrefs]
   );
 
   const value = useMemo<GameState>(
@@ -1632,6 +1646,29 @@ export function GameProvider({ children }: { children: ReactNode }) {
           setMatches((prev) => [match, ...prev].slice(0, 30));
           setLiveMatch(null);
           backend.saveMatch(club.id, match).catch(() => {});
+
+          /* Un amistoso en casa deja una taquilla reducida (40 % de un partido oficial) */
+          const fUs = match.userSide === "home" ? match.home : match.away;
+          const fThem = match.userSide === "home" ? match.away : match.home;
+          let gateText = "";
+          if (match.userSide === "home") {
+            const rv = world?.members.find((m) => m.id === fThem.clubId) ?? league?.clubs.find((c) => c.id === fThem.clubId);
+            const g = matchdayIncome(club, { rivalRating: rv?.rating ?? 55, seed: match.id });
+            const h = Math.round(g.hospitality * 0.4), t = Math.round(g.tickets * 0.4), m2 = Math.round(g.merchandising * 0.4);
+            const scaled = { ...g, tickets: t, hospitality: h, merchandising: m2, total: t + h + m2 };
+            const upd = applyMatchdayIncome(club, scaled, fThem.name, "Taquilla amistoso");
+            setClub(upd);
+            backend.saveClub(upd).catch(() => {});
+            gateText = ` Taquilla: ${scaled.total.toLocaleString("es-ES")} € (${g.attendance.toLocaleString("es-ES")} espectadores).`;
+          }
+          const fItem: NewsItem = {
+            id: uid("news"), clubId: club.id, date: match.date, category: "partido",
+            title: `Amistoso: ${fUs.goals}-${fThem.goals} frente al ${fThem.name}`,
+            body: `MVP: ${match.motm?.name ?? "—"}. El partido no cuenta para la tabla, pero el equipo suma rodaje.${gateText}`,
+            read: false, important: false,
+          };
+          setNews((prev) => [fItem, ...prev]);
+          backend.addNews(club.id, fItem).catch(() => {});
           return match;
         }
 

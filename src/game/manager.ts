@@ -182,11 +182,15 @@ export function buildNotifications(params: {
   national: NationalState | null;
   competitions: CompetitionsState | null;
   offersPending: number;
+  challengesPending?: number;
+  challengesReady?: number;
   news: NewsItem[];
   prefs: NotifPrefs;
 }): Notification[] {
   const out: Notification[] = [];
   const { club, players, league, market, academy, draft, staffMarket, national, competitions, offersPending, prefs } = params;
+  const challengesPending = params.challengesPending ?? 0;
+  const challengesReady = params.challengesReady ?? 0;
   if (!club) return out;
 
   const push = (n: Notification) => {
@@ -242,6 +246,29 @@ export function buildNotifications(params: {
       urgency: "alta",
       actionLabel: "Ver ofertas",
       actionPath: "/multijugador",
+    });
+  }
+
+  if (challengesPending > 0) {
+    push({
+      id: "mp_challenges",
+      kind: "multijugador",
+      title: `${challengesPending} desafío(s) de amistoso`,
+      body: "Otros managers quieren jugar un amistoso contigo.",
+      urgency: "alta",
+      actionLabel: "Ver desafíos",
+      actionPath: "/calendario",
+    });
+  }
+  if (challengesReady > 0) {
+    push({
+      id: "mp_challenges_ready",
+      kind: "multijugador",
+      title: `${challengesReady} amistoso(s) aceptado(s)`,
+      body: "Tu rival aceptó el desafío: ya podés dirigir el partido.",
+      urgency: "alta",
+      actionLabel: "Jugar",
+      actionPath: "/calendario",
     });
   }
 

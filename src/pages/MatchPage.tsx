@@ -79,6 +79,72 @@ function LineupTable({ side }: { side: MatchSideResult }) {
   );
 }
 
+function ReportCard({ match }: { match: MatchResult }) {
+  const goals = match.events.filter((e) => e.type === "goal");
+  const side = match.userSide ? (match.userSide === "home" ? match.home : match.away) : match.home;
+  const foe = match.userSide === "away" ? match.home : match.away;
+  const played = side.lineup.filter((l) => l.minutes > 0);
+  const best = [...played].sort((a, b) => b.rating - a.rating)[0];
+  const worst = [...played].sort((a, b) => a.rating - b.rating)[0];
+  const problems = match.events.filter((e) => e.type === "injury" || (e.type === "card" && /ROJA|expuls/i.test(e.text)));
+  const xgGap = side.stats.xg - foe.stats.xg;
+  const goalGap = side.goals - foe.goals;
+  const verdict =
+    goalGap > 0 && xgGap < -0.8 ? "Ganaron con algo de fortuna: el rival generó más peligro."
+    : goalGap < 0 && xgGap > 0.8 ? "Perdieron pese a generar más ocasiones: faltó puntería."
+    : goalGap > 0 ? "Victoria merecida."
+    : goalGap < 0 ? "Derrota: toca corregir cosas para el próximo."
+    : xgGap > 0.5 ? "Empate con sabor a poco: el equipo mereció más."
+    : "Partido igualado, el empate es justo.";
+  return (
+    <Card title="Informe del partido" subtitle={verdict}>
+      <div className="space-y-3 text-sm">
+        <div>
+          <p className="mb-1 text-[10px] uppercase tracking-wider text-white/35">Goles</p>
+          {goals.length === 0 ? (
+            <p className="text-white/45">Sin goles.</p>
+          ) : (
+            <ul className="space-y-0.5">
+              {goals.map((g, i) => (
+                <li key={i} className="flex gap-2">
+                  <span className="w-8 shrink-0 text-right text-xs font-bold tabular-nums text-white/40">{g.minute}'</span>
+                  <span>⚽ {g.playerName}{g.secondName ? <span className="text-white/45"> (asist. {g.secondName})</span> : null}</span>
+                  <span className="ml-auto text-xs text-white/35">{g.side === "home" ? match.home.short : match.away.short}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+        {best && worst && (
+          <div className="grid grid-cols-2 gap-2">
+            <div className="rounded-xl bg-emerald-500/10 p-2.5">
+              <p className="text-[10px] uppercase tracking-wider text-emerald-300/70">Mejor de tu equipo</p>
+              <p className="truncate font-semibold">{best.name}</p>
+              <p className="text-xs text-white/50">Nota {best.rating.toFixed(1)}</p>
+            </div>
+            <div className="rounded-xl bg-rose-500/10 p-2.5">
+              <p className="text-[10px] uppercase tracking-wider text-rose-300/70">Más flojo</p>
+              <p className="truncate font-semibold">{worst.name}</p>
+              <p className="text-xs text-white/50">Nota {worst.rating.toFixed(1)}</p>
+            </div>
+          </div>
+        )}
+        <p className="text-xs text-white/50">
+          Peligro generado (xG): {side.stats.xg.toFixed(1)} contra {foe.stats.xg.toFixed(1)} · Posesión {side.stats.possession}%
+        </p>
+        {problems.length > 0 && (
+          <div>
+            <p className="mb-1 text-[10px] uppercase tracking-wider text-white/35">Incidencias</p>
+            <ul className="space-y-0.5 text-xs text-white/60">
+              {problems.map((p, i) => (<li key={i}>{p.minute}' · {p.text}</li>))}
+            </ul>
+          </div>
+        )}
+      </div>
+    </Card>
+  );
+}
+
 export default function MatchPage({ matchId }: { matchId?: string }) {
   const { matches, lastMatch } = useGame();
   const match: MatchResult | null = useMemo(
@@ -93,8 +159,14 @@ export default function MatchPage({ matchId }: { matchId?: string }) {
   const feedRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    setMinute(0);
-    setPlaying(true);
+    let live = false;
+    try {
+      live = !!match && sessionStorage.getItem("fm.report") === match.id;
+      if (live) sessionStorage.removeItem("fm.report");
+    } catch { /* sin storage */ }
+    // Un partido que acabás de dirigir en directo ya lo viste: va directo al informe
+    setMinute(live ? 90 : 0);
+    setPlaying(!live);
   }, [match?.id]);
 
   useEffect(() => {
@@ -170,6 +242,8 @@ export default function MatchPage({ matchId }: { matchId?: string }) {
           </Button>
         </div>
       </div>
+
+      {finished && <ReportCard match={match} />}
 
       <div className="grid gap-5 lg:grid-cols-[1.1fr_1fr]">
         {/* Narración */}

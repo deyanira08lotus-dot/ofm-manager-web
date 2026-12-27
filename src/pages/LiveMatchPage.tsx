@@ -125,7 +125,10 @@ export default function LiveMatchPage() {
     setBusy(true);
     try {
       const res = await finishLiveMatch();
-      if (res) navigate("/partido");
+      if (res) {
+        try { sessionStorage.setItem("fm.report", res.id); } catch { /* sin storage */ }
+        navigate("/partido");
+      }
     } finally { setBusy(false); }
   }
 

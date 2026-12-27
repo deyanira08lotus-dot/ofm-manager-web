@@ -399,11 +399,11 @@ export function signSponsor(club: Club, offer: SponsorOffer): Club {
   return next;
 }
 
-export function applyMatchdayIncome(club: Club, income: MatchdayIncome, rivalName: string): Club {
+export function applyMatchdayIncome(club: Club, income: MatchdayIncome, rivalName: string, label = "Taquilla"): Club {
   const next: Club = JSON.parse(JSON.stringify(club));
   next.finances.balance += income.total;
   next.finances.ledger = [
-    { date: gameNow().toISOString(), concept: `Taquilla vs ${rivalName} (${income.attendance.toLocaleString("es-ES")} esp.)`, amount: income.total, type: "in" as const },
+    { date: gameNow().toISOString(), concept: `${label} vs ${rivalName} (${income.attendance.toLocaleString("es-ES")} esp.)`, amount: income.total, type: "in" as const },
     ...next.finances.ledger,
   ].slice(0, 40);
   next.updatedAt = Date.now();
