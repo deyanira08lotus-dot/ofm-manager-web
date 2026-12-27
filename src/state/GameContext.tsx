@@ -141,6 +141,8 @@ interface GameState {
   /* FASE 3 */
   upgradeFacility(key: string): Promise<string | null>;
   setTicketPrice(price: number): Promise<void>;
+  setChant(key: string): Promise<void>;
+  penaltyPractice(playerId: string, scored: number): Promise<string | null>;
   setAwayKit(colors: { primary: string; secondary: string }): Promise<void>;
   setStadiumLook(look: { name?: string; nickname?: string; standColor?: string }): Promise<void>;
   signSponsor(offer: SponsorOffer): Promise<void>;
@@ -1368,6 +1370,28 @@ export function GameProvider({ children }: { children: ReactNode }) {
           setNews((prev) => [item, ...prev]);
           backend.addNews(club.id, item).catch(() => {});
         }
+        return null;
+      },
+
+      async setChant(key) {
+        if (!club) return;
+        const updated = { ...club, chant: key, updatedAt: Date.now() };
+        setClub(updated);
+        await backend.saveClub(updated);
+      },
+
+      async penaltyPractice(playerId, scored) {
+        if (!club) return "Sin club";
+        const today = new Date().toISOString().slice(0, 10);
+        if (club.penaltyDay === today) return "Hoy ya cobraste la mejora de penales; vuelve mañana.";
+        const base = rawPlayers.find((p) => p.id === playerId);
+        if (!base) return "Jugador no encontrado.";
+        if (scored < 4) return "Mete al menos 4 de 5 para que mejore.";
+        const upd: Player = { ...base, attributes: { ...base.attributes, setPieces: Math.min(95, base.attributes.setPieces + 1), composure: Math.min(95, base.attributes.composure + (scored === 5 ? 1 : 0)) } };
+        const c2 = { ...club, penaltyDay: today, updatedAt: Date.now() };
+        setRawPlayers((prev) => prev.map((p) => (p.id === playerId ? upd : p)));
+        setClub(c2);
+        await Promise.all([backend.savePlayer(upd), backend.saveClub(c2)]);
         return null;
       },
 

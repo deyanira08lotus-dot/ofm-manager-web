@@ -5,6 +5,7 @@ import { useState } from "react";
 import { Banknote, Building2, Hammer, Landmark, Loader2, Ticket, Users2 } from "lucide-react";
 import { Bar, Button, Card, StatTile } from "@/components/ui";
 import { useGame } from "@/state/GameContext";
+import { CHANTS } from "@/game/chants";
 import { currentStreak } from "@/game/economy";
 import { money, num } from "@/game/format";
 import { FACILITIES } from "@/game/data/traits";
@@ -24,7 +25,7 @@ const TABS = [
 ];
 
 export default function ClubPage() {
-  const { club, players, staff, upgradeFacility, setTicketPrice, setStadiumLook, setAwayKit } = useGame();
+  const { club, players, staff, upgradeFacility, setTicketPrice, setStadiumLook, setAwayKit, setChant } = useGame();
   const [stName, setStName] = useState<string | null>(null);
   const [stNick, setStNick] = useState<string | null>(null);
   const [tab, setTab] = useState("resumen");
@@ -96,6 +97,17 @@ export default function ClubPage() {
                   </div>
                 );
               })()}
+            </Card>
+
+            <Card title="🎶 Cántico de la afición" subtitle="Suena en pantalla cuando marcas en un partido en vivo">
+              <div className="grid grid-cols-1 gap-2">
+                {CHANTS.map((c) => (
+                  <button key={c.key} onClick={() => setChant(c.key)}
+                          className={`rounded-xl border px-3 py-2 text-left text-sm ${club.chant === c.key ? "border-turf-500/60 bg-turf-500/10" : "border-white/10"}`}>
+                    <b>{c.icon} {c.label}</b><span className="mt-0.5 block text-[11px] text-white/45">{c.line}</span>
+                  </button>
+                ))}
+              </div>
             </Card>
 
             <Card title="👕 Camiseta visitante" subtitle="Se ve cuando juegas fuera">

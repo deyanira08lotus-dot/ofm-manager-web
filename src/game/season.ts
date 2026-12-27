@@ -32,6 +32,8 @@ export interface SeasonSummary {
   relegated: boolean;
   retired: { name: string; age: number; apps: number; goals: number; legend: boolean }[];
   breakthroughs: { name: string; from: number; to: number }[];
+  /** Gala de premios del club */
+  awards?: { best: { name: string; rating: number } | null; young: { name: string; rating: number } | null; scorer: { name: string; goals: number } | null };
   endedAt: string;
 }
 
@@ -289,6 +291,18 @@ export function rolloverSeason(params: {
         .sort((a, b) => b.goals - a.goals)[0] ?? null
     : null;
 
+  // Gala de premios (con las estadísticas de la temporada que se cierra)
+  const eligible = params.players.filter((p) => p.stats && p.stats.apps >= 3);
+  const bestP = [...eligible].sort((a, b) => b.stats.avgRating - a.stats.avgRating)[0];
+  const youngP = [...eligible].filter((p) => p.age <= 21).sort((a, b) => b.stats.avgRating - a.stats.avgRating)[0];
+  const scorerP = [...params.players].sort((a, b) => (b.stats?.goals ?? 0) - (a.stats?.goals ?? 0))[0];
+  const awards: NonNullable<SeasonSummary["awards"]> = {
+    best: bestP ? { name: bestP.name, rating: Math.round(bestP.stats.avgRating * 10) / 10 } : null,
+    young: youngP ? { name: youngP.name, rating: Math.round(youngP.stats.avgRating * 10) / 10 } : null,
+    scorer: scorerP && scorerP.stats.goals > 0 ? { name: scorerP.name, goals: scorerP.stats.goals } : null,
+  };
+  const awardedIds = new Set([bestP?.id, youngP?.id, scorerP && scorerP.stats.goals > 0 ? scorerP.id : undefined].filter(Boolean) as string[]);
+
   // Envejecimiento
   const trainingLevel = club.facilities.trainingGround?.level ?? 1;
   const aged = ageSquad(params.players, closingSeason, trainingLevel);
@@ -300,7 +314,9 @@ export function rolloverSeason(params: {
   }
 
   // Contratos vencidos: renovación automática al alza de los jóvenes
-  const survivors = aged.players.map((p) => {
+  const survivors = aged.players.map((p0) => {
+    // Los premiados suben de moral y de valor
+    const p = awardedIds.has(p0.id) ? { ...p0, morale: Math.min(99, p0.morale + 10), value: Math.round(p0.value * 1.05) } : p0;
     if (Date.parse(p.contract.expires) > now.getTime()) return p;
     return {
       ...p,
@@ -335,6 +351,7 @@ export function rolloverSeason(params: {
     relegated,
     retired: aged.retired,
     breakthroughs: aged.breakthroughs,
+    awards,
     endedAt: now.toISOString(),
   };
 

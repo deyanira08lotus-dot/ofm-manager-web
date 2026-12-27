@@ -6,9 +6,10 @@ import { Trophy } from "lucide-react";
 import { Card, EmptyState } from "@/components/ui";
 import { useGame } from "@/state/GameContext";
 import { money } from "@/game/format";
+import { GalaCard, LegendsCard, DocumentaryCard } from "@/components/SeasonExtras";
 
 export default function TrophyPage() {
-  const { club, seasonHistory: history, competitions, matches } = useGame();
+  const { club, seasonHistory: history, competitions, matches, players } = useGame();
   const [shared, setShared] = useState(false);
   if (!club) return <EmptyState icon={<Trophy />} title="Vitrina no disponible" text="Crea tu club para empezar a ganar trofeos." />;
 
@@ -89,6 +90,10 @@ export default function TrophyPage() {
           <button onClick={share} className="mt-3 w-full rounded-xl border border-turf-500/40 bg-turf-500/10 py-2 text-sm font-bold">{shared ? "✅ Listo" : "📤 Compartir mi año"}</button>
         </Card>
       )}
+
+      <GalaCard seasons={seasons} />
+      <DocumentaryCard club={club} seasons={seasons} />
+      <LegendsCard players={players} seasons={seasons} />
 
       <Shelf icon="🏆" title="Títulos de liga" items={leagues.map((s) => ({ key: s.seasonId, label: `Temporada ${s.seasonId}`, sub: `${s.points} pts · ${s.won}G ${s.drawn}E ${s.lost}P` }))} />
       <Shelf icon="🥇" title="Copas" items={cups.map((c, i) => ({ key: `${c.seasonId}-${c.competition}-${i}`, label: c.competition, sub: `Temporada ${c.seasonId}` }))} />

@@ -4,6 +4,7 @@
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { speak } from "@/lib/appearance";
+import { chantOf } from "@/game/chants";
 import {
   ArrowRightLeft, Check, ChevronsRight, Flag, Gauge, Loader2, Megaphone, Pause, Play, Radio, Timer, Volume2, VolumeX, Zap,
 } from "lucide-react";
@@ -715,6 +716,12 @@ export default function LiveMatchPage() {
 
         {/* Narración y estadísticas */}
         <div className="space-y-4">
+          {(() => {
+            const ch = chantOf(club?.chant);
+            const lg = [...liveMatch.events].reverse().find((e) => e.type === "goal");
+            if (!ch || !lg || lg.side !== (liveMatch.viewSide ?? liveMatch.userSide) || liveMatch.minute - lg.minute > 2) return null;
+            return <p className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-center text-sm font-bold text-amber-700">{ch.icon} {ch.line}</p>;
+          })()}
           <Card title="Narración" subtitle={`${liveMatch.events.length} eventos`}>
             <div ref={feedRef} className="max-h-[340px] space-y-2 overflow-y-auto pr-1">
               {shown.map((e, i) => (

@@ -269,6 +269,10 @@ export interface Club {
   recent?: string;
   /** Segunda equipación: colores de la camiseta visitante */
   awayColors?: { primary: string; secondary: string };
+  /** Cántico de la afición (clave) */
+  chant?: string;
+  /** Último día real en que se cobró la práctica de penales */
+  penaltyDay?: string;
   /** Reto semanal vigente */
   challenge?: WeeklyChallenge;
   id: string;
