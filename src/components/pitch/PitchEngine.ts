@@ -60,7 +60,7 @@ interface P extends PitchPlayerInfo {
 
 type Step =
   | { k: "pass"; from: string | "ball"; to: string; dur: number; arc: number }
-  | { k: "carry"; pid: string; x: number; y: number; dur: number }
+  | { k: "carry"; pid: string; x: number; y: number; dur: number; chase?: boolean }
   | { k: "shot"; pid: string; outcome: Outcome; dur: number; keeperId?: string; gx: number }
   | { k: "hold"; pid?: string; dur: number }
   | { k: "reset"; dur: number };
@@ -325,6 +325,28 @@ export class PitchEngine {
     if (hasShot) add(shooter);
     else if (chain.length < 3) add(pick(mids, chain.map((c) => c.id)));
 
+    // Los pases van hacia delante o de lado: ordena los intermedios por profundidad (sin repetir jugadores)
+    {
+      const head = chain[0];
+      const tail = hasShot ? chain[chain.length - 1] : undefined;
+      const seen = new Set<string>([head.id, ...(tail ? [tail.id] : [])]);
+      const midl = chain.slice(1, tail ? chain.length - 1 : chain.length)
+        .filter((p) => (seen.has(p.id) ? false : (seen.add(p.id), true)))
+        .sort((a, b) => a.baseD - b.baseD);
+      chain.length = 0;
+      chain.push(head, ...midl);
+      if (tail && tail.id !== head.id) chain.push(tail);
+    }
+
+    // Jugada individual: el rematador recibe en la medianía y se lleva el balón gambeteando
+    const solo = hasShot && shooter.role !== "G" && (play.route === "posesion" || play.route === "centro") && rnd() < 0.34;
+    if (solo) {
+      chain.length = 0;
+      add(startPlayer);
+      add(pick(mids.filter((m) => m.baseD < 0.6 && m.id !== shooter.id).length ? mids.filter((m) => m.baseD < 0.6 && m.id !== shooter.id) : sorted, [shooter.id, startPlayer.id]));
+      add(shooter);
+    }
+
     // ---- construir los pasos --------------------------------------
     const raw: Step[] = [];
     const fast = play.route === "contra" || play.route === "largo";
@@ -333,13 +355,24 @@ export class PitchEngine {
       const a = chain[i], b = chain[i + 1];
       const lastBeforeShot = hasShot && i === chain.length - 2;
       if (carryTo && a.id === carryTo.pid) {
-        raw.push({ k: "carry", pid: a.id, x: carryTo.x, y: this.depthY(side, 0.82 + rnd() * 0.05), dur: 1.5 });
+        raw.push({ k: "carry", pid: a.id, x: carryTo.x, y: this.depthY(side, 0.82 + rnd() * 0.05), dur: 1.5, chase: true });
         raw.push({ k: "pass", from: a.id, to: b.id, dur: 0.9, arc: 1.4 });
         continue;
       }
       const longBall = (play.route === "largo" && i === 0) || (play.route === "contra" && i === 0) || Math.abs(a.baseD - b.baseD) > 0.45;
       raw.push({ k: "hold", pid: a.id, dur: lastBeforeShot ? 0.35 : fast ? 0.15 : 0.45 + rnd() * 0.25 });
+      // Regate: algunos jugadores conducen el balón hacia adelante antes de soltarlo
+      if (!fast && !lastBeforeShot && a.role !== "G" && a.baseD > 0.3 && rnd() < 0.3) {
+        const adv = clamp(a.baseD + 0.12, 0.35, 0.86);
+        raw.push({ k: "carry", pid: a.id, x: clamp(a.x + (rnd() < 0.5 ? -1 : 1) * (4 + rnd() * 4), 6, W - 6), y: this.depthY(side, adv), dur: 1.0, chase: true });
+      }
       raw.push({ k: "pass", from: a.id, to: b.id, dur: longBall ? 1.5 : lastBeforeShot ? 0.8 : 0.8 + rnd() * 0.2, arc: longBall ? 3 : 0 });
+    }
+    if (solo) {
+      // Dos gambetas seguidas: el primer rival queda atrás y el segundo también
+      const sx = shooter.x < W / 2 ? 1 : -1;
+      raw.push({ k: "carry", pid: shooter.id, x: clamp(shooter.x + sx * 9, 7, W - 7), y: this.depthY(side, 0.7), dur: 1.1, chase: true });
+      raw.push({ k: "carry", pid: shooter.id, x: clamp(W / 2 - sx * 4 + (rnd() - 0.5) * 4, 10, W - 10), y: this.depthY(side, 0.83), dur: 1.0, chase: true });
     }
     if (hasShot) {
       const gx = W / 2 + (rnd() - 0.5) * 8;
@@ -348,9 +381,17 @@ export class PitchEngine {
       raw.push({ k: "hold", dur: play.outcome === "goal" ? 3 : play.outcome === "corner" ? 1.8 : 1.4 });
       if (play.outcome === "goal") raw.push({ k: "reset", dur: 0.2 });
     } else {
-      raw.push({ k: "hold", pid: chain[chain.length - 1].id, dur: 1.2 });
+      const lastP = chain[chain.length - 1];
+      const foeDef = foe.filter((q) => q.role === "D").sort((a, b) => Math.abs(a.x - lastP.x) - Math.abs(b.x - lastP.x))[0];
+      raw.push({ k: "hold", pid: lastP.id, dur: 0.5 });
+      if (foeDef && rnd() < 0.6) {
+        // El ataque se frena: un defensa rival corta el pase
+        raw.push({ k: "pass", from: lastP.id, to: foeDef.id, dur: 0.7, arc: 0 });
+        raw.push({ k: "hold", pid: foeDef.id, dur: 0.8 });
+      } else {
+        raw.push({ k: "hold", pid: lastP.id, dur: 1.0 });
+      }
     }
-    void foe;
 
     // Escala los tiempos para que quepan en `ms`
     const total = raw.reduce((s, st) => s + st.dur, 0);
@@ -397,12 +438,25 @@ export class PitchEngine {
       if (r && f) {
         // el receptor se mueve para recibir, un poco hacia delante
         const dirY = r.side === this.bottom ? -1 : 1;
-        r.ov = { x: clamp(r.x + (r.x < W / 2 ? 1 : -1) * 1.5, 4, W - 4), y: clamp(r.y + dirY * 3, TOP + 3, BOT - 3), until: this.now + st.dur * 1000 + 300, fast: true };
+        // el receptor se ofrece hacia adelante; si el pase viene de más arriba, sube a la altura del pasador
+        const fDepth = this.depthOf(r.side, f.y), rDepth = this.depthOf(r.side, r.y);
+        const wantY = f.side === r.side && fDepth > rDepth - 0.02 ? this.depthY(r.side, fDepth + 0.015) : r.y + dirY * 3;
+        r.ov = { x: clamp(r.x + (r.x < W / 2 ? 1 : -1) * 1.5, 4, W - 4), y: clamp(wantY, TOP + 3, BOT - 3), until: this.now + st.dur * 1000 + 300, fast: true };
       }
     } else if (st.k === "carry") {
       const p = this.players.get(st.pid);
       if (p) p.ov = { x: st.x, y: st.y, until: this.now + st.dur * 1000 + 200, fast: true };
       this.ball.hid = st.pid;
+      if (p && st.chase) {
+        // Los dos rivales más cercanos salen a marcarlo… y se quedan atrás
+        const rivals = [...this.players.values()]
+          .filter((q) => q.side !== p.side && q.role !== "G")
+          .sort((a, b) => Math.hypot(a.x - st.x, a.y - st.y) - Math.hypot(b.x - st.x, b.y - st.y))
+          .slice(0, 2);
+        rivals.forEach((q, i) => {
+          q.ov = { x: clamp(st.x + (i === 0 ? 2.6 : -2.6), 4, W - 4), y: st.y + (q.side === this.bottom ? -1 : 1) * -1.8, until: this.now + st.dur * 1000 + 500, fast: false };
+        });
+      }
     } else if (st.k === "shot") {
       const p = this.players.get(st.pid);
       if (p) this.stepFrom = { x: p.x, y: p.y };

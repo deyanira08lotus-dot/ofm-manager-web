@@ -54,11 +54,34 @@ function hash(str: string) {
 }
 
 /** Asigna cada jugador en cancha a una ranura de la formación (los suplentes heredan la del que sale) */
-function buildSquad(state: LiveMatchState, side: Side, slotMap: Map<string, string>): PitchPlayerInfo[] {
+const NUM_POOL: Record<Role, number[]> = {
+  G: [1, 13, 12],
+  D: [2, 3, 4, 5, 6, 15, 16, 24],
+  M: [6, 8, 10, 14, 17, 18, 20, 21, 22],
+  F: [7, 9, 11, 19, 23, 25, 26],
+};
+
+/** Número de camiseta único por equipo: el de la ranura si está libre, si no el siguiente libre de su línea */
+function shirtNumber(numMap: Map<string, number>, id: string, preferred: number, role: Role): number {
+  const have = numMap.get(id);
+  if (have) return have;
+  const taken = new Set(numMap.values());
+  let n = preferred;
+  if (taken.has(n)) n = NUM_POOL[role].find((x) => !taken.has(x)) ?? 0;
+  if (!n) { n = 27; while (taken.has(n)) n++; }
+  numMap.set(id, n);
+  return n;
+}
+
+function buildSquad(state: LiveMatchState, side: Side, slotMap: Map<string, string>, numMap: Map<string, number>): PitchPlayerInfo[] {
   const team = state.teams[side];
   const formation = FORMATIONS[team.tactics.formation] ? team.tactics.formation : "4-4-2";
   const slots = FORMATIONS[formation];
-  if (slotMap.size === 0) team.starters.forEach((p, i) => slotMap.set(p.id, slots[i] ?? "CM1"));
+  if (slotMap.size === 0) {
+    team.starters.forEach((p, i) => slotMap.set(p.id, slots[i] ?? "CM1"));
+    // Reparte los dorsales de los titulares de una vez para que no se repita ninguno
+    team.starters.forEach((p) => { const b = slotBase(slotMap.get(p.id) ?? "CM1"); shirtNumber(numMap, p.id, b.num, b.role); });
+  }
 
   const on = onPitchPlayers(state, side);
   const onIds = new Set(on.map((s) => s.player.id));
@@ -78,7 +101,7 @@ function buildSquad(state: LiveMatchState, side: Side, slotMap: Map<string, stri
       used.add(slot);
     }
     const b = slotBase(slot);
-    out.push({ id: s.player.id, name: s.player.name, num: b.num, role: b.role, baseX: b.x, baseD: b.d });
+    out.push({ id: s.player.id, name: s.player.name, num: shirtNumber(numMap, s.player.id, b.num, b.role), role: b.role, baseX: b.x, baseD: b.d });
   }
   return out;
 }
@@ -91,6 +114,7 @@ function MatchPitchInner({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const engineRef = useRef<PitchEngine | null>(null);
   const slotMaps = useRef<Record<Side, Map<string, string>>>({ home: new Map(), away: new Map() });
+  const numMaps = useRef<Record<Side, Map<string, number>>>({ home: new Map(), away: new Map() });
   const lastPlays = useRef(0);
   const lastEvents = useRef(0);
   const matchId = useRef<string>("");
@@ -115,6 +139,7 @@ function MatchPitchInner({
     if (matchId.current !== state.id) {
       matchId.current = state.id;
       slotMaps.current = { home: new Map(), away: new Map() };
+      numMaps.current = { home: new Map(), away: new Map() };
       lastPlays.current = state.plays?.length ?? 0;
       lastEvents.current = state.events.length;
     }
@@ -127,7 +152,7 @@ function MatchPitchInner({
     });
     eng.setLook(look("home"), look("away"), bottom);
     (["home", "away"] as Side[]).forEach((s) => {
-      eng.setSquad(s, buildSquad(state, s, slotMaps.current[s]));
+      eng.setSquad(s, buildSquad(state, s, slotMaps.current[s], numMaps.current[s]));
       const t = state.teams[s].tactics;
       eng.setDefLine(s, (t.defLine === "Alta" ? 1 : t.defLine === "Baja" ? -1 : 0) + (t.mentality === "Muy ofensiva" ? 0.6 : t.mentality === "Ofensiva" ? 0.3 : t.mentality === "Muy defensiva" ? -0.6 : t.mentality === "Defensiva" ? -0.3 : 0));
     });
