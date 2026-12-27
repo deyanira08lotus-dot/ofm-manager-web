@@ -245,7 +245,7 @@ export interface NewsItem {
   id: string;
   clubId: string;
   date: string;
-  category: "club" | "mercado" | "partido" | "academia" | "draft" | "finanzas" | "seleccion" | "sistema";
+  category: "club" | "mercado" | "partido" | "academia" | "draft" | "finanzas" | "seleccion" | "prensa" | "sistema";
   title: string;
   body: string;
   read: boolean;

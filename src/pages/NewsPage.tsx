@@ -7,7 +7,7 @@ import { Card, EmptyState } from "@/components/ui";
 import { useGame } from "@/state/GameContext";
 import { formatGameDate } from "@/game/time";
 
-const CATS = ["todas", "club", "finanzas", "mercado", "partido", "academia", "draft", "sistema"];
+const CATS = ["todas", "club", "finanzas", "mercado", "partido", "prensa", "academia", "draft", "sistema"];
 
 export default function NewsPage() {
   const { news, markNewsRead } = useGame();
@@ -45,7 +45,7 @@ export default function NewsPage() {
                   {n.important && <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-amber-300">destacado</span>}
                 </div>
                 <h2 className="mt-1.5 text-base font-bold">{n.title}</h2>
-                <p className="mt-1 text-sm leading-relaxed text-white/55">{n.body}</p>
+                <p className="mt-1 whitespace-pre-line text-sm leading-relaxed text-white/55">{n.body}</p>
               </button>
             </Card>
           ))}

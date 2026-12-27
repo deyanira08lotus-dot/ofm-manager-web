@@ -21,6 +21,7 @@ import {
   type LiveAction, type LiveMatchState,
 } from "@/game/livematch";
 import type { MatchResult } from "@/game/match";
+import { pressStory } from "@/game/press";
 import {
   applyMatchdayIncome, applyResultEffects, matchdayIncome, processEconomy, requestBudget as grantBudget,
   setTicketPrice as applyTicketPrice, signSponsor as applySponsor, startFacilityUpgrade,
@@ -326,6 +327,18 @@ export function GameProvider({ children }: { children: ReactNode }) {
   const [liveMatch, setLiveMatch] = useState<LiveMatchState | null>(null);
   const [matches, setMatches] = useState<MatchResult[]>([]);
   const [lastMatch, setLastMatch] = useState<MatchResult | null>(null);
+  /** La prensa comenta cada partido oficial (solo noticia, no cambia nada del juego). */
+  const postPress = (m: MatchResult | null | undefined) => {
+    if (!club || !m) return;
+    const story = pressStory(m, matches);
+    if (!story) return;
+    const pItem: NewsItem = {
+      id: uid("news"), clubId: club.id, date: m.date, category: "prensa",
+      title: story.title, body: story.body, read: false, important: story.important,
+    };
+    setNews((prev) => [pItem, ...prev]);
+    backend.addNews(club.id, pItem).catch(() => {});
+  };
   const [loadingClub, setLoadingClub] = useState(false);
   const [simulating, setSimulating] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -1083,6 +1096,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
           };
           setNews((prev) => [item, ...prev]);
           backend.addNews(club.id, item).catch(() => {});
+          postPress(res.match);
           return res.match;
         } finally {
           setSimulating(false);
@@ -1533,6 +1547,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
           };
           setNews((prev) => [item, ...prev]);
           backend.addNews(club.id, item).catch(() => {});
+          postPress(res.match);
           return null;
         } finally {
           setSimulating(false);
@@ -1628,6 +1643,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
           };
           setNews((prev) => [item, ...prev]);
           backend.addNews(club.id, item).catch(() => {});
+          postPress(res.match);
           return null;
         } finally {
           setSimulating(false);
@@ -2260,6 +2276,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
             };
             setNews((prev) => [item, ...prev]);
             backend.addNews(club.id, item).catch(() => {});
+            postPress(match);
           }
           return match;
         }
@@ -2332,6 +2349,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
         };
         setNews((prev) => [item, ...prev]);
         backend.addNews(club.id, item).catch(() => {});
+        postPress(match);
         return match;
       },
 
