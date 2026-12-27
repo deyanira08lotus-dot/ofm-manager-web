@@ -15,6 +15,7 @@ import { usePwa } from "@/lib/pwa";
 import { navigate, useRoute } from "@/lib/router";
 import { money } from "@/game/format";
 import { Modal } from "@/components/ui";
+import { WelcomeTour } from "@/components/WelcomeTour";
 import { formatGameDate, gameNow, seasonIdOf } from "@/game/time";
 import { countryFlag } from "@/game/data/countries";
 
@@ -186,7 +187,7 @@ export function Layout({ children }: { children: ReactNode }) {
             <div className="min-w-0 flex-1">
               <p className="truncate text-sm font-semibold sm:text-base">{club?.name ?? "Fútbol Manager Online"}</p>
               <p className="truncate text-[11px] text-white/40">
-                {formatGameDate(now)} · Temporada {seasonIdOf(now)} · v5
+                {formatGameDate(now)} · Temporada {seasonIdOf(now)} · v6
               </p>
             </div>
             {club && (
@@ -269,6 +270,8 @@ export function Layout({ children }: { children: ReactNode }) {
           })}
         </div>
       </nav>
+
+      {club && <WelcomeTour />}
 
       {/* Resumen de fin de temporada (FASE 10) */}
       <Modal open={!!lastSeasonSummary} onClose={dismissSeasonSummary} title="Temporada finalizada" wide>

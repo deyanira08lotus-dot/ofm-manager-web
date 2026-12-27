@@ -27,6 +27,13 @@ export default function SettingsPage() {
         <p className="text-sm text-white/45">Estado del backend, reloj del mundo y guía de publicación.</p>
       </header>
 
+      <Card title="Tutorial">
+        <div className="flex items-center justify-between gap-3">
+          <p className="text-sm text-white/55">Repasa la guía rápida de 5 pasos.</p>
+          <Button variant="outline" onClick={() => window.dispatchEvent(new Event("gp:open-tour"))}>Ver tutorial</Button>
+        </div>
+      </Card>
+
       <div className="grid gap-5 lg:grid-cols-2">
         <Card title={<span className="flex items-center gap-2"><Database size={15} /> Backend</span>}
               subtitle={mode === "firebase" ? "Conectado a Firebase" : "Modo local (navegador)"}>

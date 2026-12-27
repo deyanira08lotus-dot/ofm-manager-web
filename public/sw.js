@@ -5,9 +5,11 @@
  *   - Navegación: network-first con fallback offline
  *   - Firebase / APIs: SIEMPRE red (nunca se cachean datos de juego)
  */
-const VERSION = "v5";
+const VERSION = "v6";
 const SHELL_CACHE = `gestorpro-shell-${VERSION}`;
 const ASSET_CACHE = `gestorpro-assets-${VERSION}`;
+// Las caras no cambian: caché propia que sobrevive a las actualizaciones
+const FACES_CACHE = "gestorpro-faces-v1";
 const SHELL = ["/", "/index.html", "/manifest.webmanifest", "/icon-512.png"];
 
 self.addEventListener("install", (event) => {
@@ -24,7 +26,7 @@ self.addEventListener("activate", (event) => {
       .then((keys) =>
         Promise.all(
           keys
-            .filter((k) => k !== SHELL_CACHE && k !== ASSET_CACHE)
+            .filter((k) => k !== SHELL_CACHE && k !== ASSET_CACHE && k !== FACES_CACHE)
             .map((k) => caches.delete(k))
         )
       )
@@ -65,6 +67,22 @@ self.addEventListener("fetch", (event) => {
           return res;
         })
         .catch(() => caches.match("/index.html").then((r) => r || Response.error()))
+    );
+    return;
+  }
+
+  // Caras de jugadores: primero caché (carga instantánea y sin gastar datos)
+  if (url.origin === self.location.origin && url.pathname.startsWith("/faces/")) {
+    event.respondWith(
+      caches.open(FACES_CACHE).then((c) =>
+        c.match(req).then((hit) =>
+          hit ||
+          fetch(req).then((res) => {
+            if (res && res.status === 200) c.put(req, res.clone()).catch(() => {});
+            return res;
+          })
+        )
+      )
     );
     return;
   }
