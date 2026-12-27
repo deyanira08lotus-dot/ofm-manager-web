@@ -79,8 +79,8 @@ import {
   acceptUserOffer, buildChallenge, buildOffer, createWorldLeague, isMember, joinWorldLeague, leaveWorldLeague,
   commitWorldLiveResult, nextWorldFixture, playWorldRound, settleOffer, startWorldLeague, validateOffer,
   worldLeagueId, worldMember,
-  applyRatingResult, emptyRating, ELO_START,
-  type FriendlyChallenge, type FriendlyRating, type LiveSession, type UserTransferOffer, type WorldLeague,
+  applyRatingResult, emptyRating, ELO_START, QUICK_CHAT,
+  type FriendlyChallenge, type FriendlyRating, type LiveChatMsg, type LiveSession, type UserTransferOffer, type WorldLeague,
 } from "@/game/multiplayer";
 import { SQUAD_MAX } from "@/game/market";
 import { uid } from "@/game/rng";
@@ -213,6 +213,10 @@ interface GameState {
   refreshChallenges(): Promise<void>;
   /** Mi puntaje ELO de amistosos y la tabla de los mejores */
   myRating: FriendlyRating | null;
+  /** Chat rápido del partido en vivo entre dos managers */
+  pvpChat: LiveChatMsg[];
+  pvpSide: "home" | "away" | null;
+  sendPvpChat(text: string): string | null;
   loadTopRatings(): Promise<FriendlyRating[]>;
   advanceLiveMatch(toMinute: number): void;
   liveSubstitution(outId: string, inId: string): string | null;
@@ -232,6 +236,9 @@ interface PvpRef {
   seq: number;
   challengeId?: string;
 }
+
+/** Cantidad de mensajes de chat ya vistos (para no repintar sin cambios) */
+const chatLen = { current: 0 };
 
 function pvpFresh(sess: LiveSession, viewSide: "home" | "away"): LiveMatchState {
   const hostHome = sess.hostSide === "home";
@@ -286,6 +293,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
   const [offersOut, setOffersOut] = useState<UserTransferOffer[]>([]);
   const [challengesIn, setChallengesIn] = useState<FriendlyChallenge[]>([]);
   const [myRating, setMyRating] = useState<FriendlyRating | null>(null);
+  const [pvpChat, setPvpChat] = useState<LiveChatMsg[]>([]);
   const [challengesOut, setChallengesOut] = useState<FriendlyChallenge[]>([]);
   const [pvpWaiting, setPvpWaiting] = useState<{ challengeId: string; rivalName: string } | null>(null);
   const [pvpId, setPvpId] = useState<string | null>(null);
@@ -673,7 +681,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
 
   // Sincronización del partido en vivo entre dos managers
   useEffect(() => {
-    if (!pvpId) return;
+    if (!pvpId) { chatLen.current = 0; setPvpChat([]); return; }
     let busy = false;
     const tick = async () => {
       const p = pvp.current;
@@ -682,6 +690,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       try {
         const sess = await backend.getLiveSession(p.id).catch(() => null);
         if (!sess) return;
+        if ((sess.chat?.length ?? 0) !== chatLen.current) { chatLen.current = sess.chat?.length ?? 0; setPvpChat(sess.chat ?? []); }
         let changed = false;
         const known = new Set(p.actions.map((a) => a.id));
         for (const a of sess.actions ?? []) {
@@ -1352,6 +1361,19 @@ export function GameProvider({ children }: { children: ReactNode }) {
       challengesIn,
       challengesOut,
       myRating,
+      pvpChat,
+      pvpSide: pvp.current?.mySide ?? null,
+      sendPvpChat(text) {
+        const p = pvp.current;
+        if (!p) return "No hay partido con otro manager.";
+        if (!QUICK_CHAT.includes(text)) return "Mensaje no permitido.";
+        if (pvpChat.length >= 40) return "El chat de este partido ya está lleno.";
+        const m: LiveChatMsg = { id: `${p.mySide}-${Date.now()}`, side: p.mySide, text, at: Date.now() };
+        setPvpChat((prev) => [...prev, m]);
+        chatLen.current += 1;
+        backend.appendLiveChat(p.id, m).catch((e) => console.warn("appendLiveChat", e));
+        return null;
+      },
       async loadTopRatings() {
         return backend.getTopFriendlyRatings(20).catch(() => []);
       },
@@ -2004,7 +2026,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
     [
       ready, user, profile, club, players, rawPlayers, staff, news, rankings, league, market,
       academy, draft, staffMarket, staffEffects, national, fame, achievements, seasonHistory,
-      integrity, lastSeasonSummary, competitions, world, offersIn, offersOut, challengesIn, challengesOut, myRating, pvpWaiting, openSessions, managerStats,
+      integrity, lastSeasonSummary, competitions, world, offersIn, offersOut, challengesIn, challengesOut, myRating, pvpChat, pvpWaiting, openSessions, managerStats,
       notifications, notifPrefs, scouting, dressingRoom, chemistry, concerns, liveMatch,
       matches, lastMatch, loadingClub, simulating, error, coachLevel, loadEverything,
     ]

@@ -87,7 +87,7 @@ export default function PlayerPage({ playerId }: { playerId: string }) {
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-2xl font-black sm:text-3xl">{player.name}</h1>
               <span className={`rounded px-2 py-0.5 text-xs font-black ${CLASS_STYLE[player.potentialClass]}`}>Clase {player.potentialClass}</span>
-              {player.injury && <Badge className="border-rose-500/40 bg-rose-500/15 text-rose-300">Lesionado</Badge>}
+              {player.injury && <Badge className="border-rose-500/40 bg-rose-500/15 text-rose-300">{player.injury.name.startsWith("Sanción") ? "Sancionado" : "Lesionado"}</Badge>}
             </div>
             <p className="mt-1 text-sm text-white/50">
               {POSITION_MAP[player.position].label} · {player.age} años · {countryName(player.nationality)} · {club?.name}

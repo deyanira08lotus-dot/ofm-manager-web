@@ -584,7 +584,19 @@ export function buildChallenge(params: {
 /* ------------------------------------------------------------------ */
 
 /** Documento compartido: el id coincide con el del desafío */
+export interface LiveChatMsg {
+  id: string;
+  side: "home" | "away";
+  text: string;
+  at: number;
+}
+
+/** Mensajes rápidos permitidos en el chat del partido (sin texto libre) */
+export const QUICK_CHAT = ["¡Buen gol! 👏", "¡Qué suerte! 😅", "¡Vamos! 💪", "Buen partido 🤝", "Revancha 🔁", "😂", "¡Ojo con la defensa! 🛡️", "¡Gracias por jugar!"];
+
 export interface LiveSession {
+  /** Chat rápido entre los dos managers */
+  chat?: LiveChatMsg[];
   /** ELO de cada manager al abrir la sala (para puntuar el partido) */
   elo?: { host: number; guest: number };
   id: string;

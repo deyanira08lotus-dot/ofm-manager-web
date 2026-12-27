@@ -17,6 +17,7 @@ import {
   onPitchPlayers, viewSideOf, type LivePlayerState,
 } from "@/game/livematch";
 import { navigate } from "@/lib/router";
+import { QUICK_CHAT } from "@/game/multiplayer";
 import type { Tactics } from "@/types";
 
 const EVENT_ICON: Record<string, string> = {
@@ -26,7 +27,7 @@ const EVENT_ICON: Record<string, string> = {
 export default function LiveMatchPage() {
   const {
     liveMatch, advanceLiveMatch, liveSubstitution, liveTacticChange, finishLiveMatch, abandonLiveMatch,
-    pvpWaiting, cancelPvp, startLiveChallenge,
+    pvpWaiting, cancelPvp, startLiveChallenge, pvpChat, pvpSide, sendPvpChat,
   } = useGame();
 
   const [auto, setAuto] = useState(false);
@@ -41,6 +42,7 @@ export default function LiveMatchPage() {
     try { return localStorage.getItem("fm.crowd") === "1"; } catch { return false; }
   });
   const [busy, setBusy] = useState(false);
+  const lastChatAt = useRef(0);
   const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null);
   const [subOut, setSubOut] = useState<string | null>(null);
   const timer = useRef<number | null>(null);
@@ -102,9 +104,8 @@ export default function LiveMatchPage() {
     if (!crowd.current) crowd.current = new Crowd();
     const c = crowd.current;
     if (!sound) { c.stop(); return; }
-    if (c.running) return;
     c.start();
-    if (c.running) return;
+    // El navegador puede dejar el audio en pausa hasta el primer toque: se reanuda ahí
     const arm = () => { c.start(); };
     window.addEventListener("pointerdown", arm, { once: true });
     return () => window.removeEventListener("pointerdown", arm);
@@ -399,6 +400,36 @@ export default function LiveMatchPage() {
                 </div>
               </div>
             ))}
+          </div>
+        </Card>
+      )}
+
+      {liveMatch.humanSides && (
+        <Card title="Chat con el rival" subtitle="Mensajes rápidos">
+          <div className="space-y-2">
+            {pvpChat.length > 0 && (
+              <div className="max-h-28 space-y-1 overflow-y-auto">
+                {[...pvpChat].filter((m) => QUICK_CHAT.includes(m.text)).slice(-6).map((m) => (
+                  <p key={m.id} className={`rounded-lg px-2.5 py-1 text-xs ${m.side === pvpSide ? "ml-8 bg-turf-500/15 text-turf-200" : "mr-8 bg-white/8 text-white/75"}`}>
+                    <b className="mr-1 text-[10px] uppercase text-white/40">{m.side === pvpSide ? "Tú" : liveMatch.teams[m.side].short}</b>{m.text}
+                  </p>
+                ))}
+              </div>
+            )}
+            <div className="flex flex-wrap gap-1.5">
+              {QUICK_CHAT.map((t) => (
+                <button key={t}
+                        onClick={() => {
+                          if (Date.now() - lastChatAt.current < 2000) return;
+                          lastChatAt.current = Date.now();
+                          const err = sendPvpChat(t);
+                          if (err) setMsg({ text: err, ok: false });
+                        }}
+                        className="rounded-full bg-white/10 px-2.5 py-1.5 text-[11px] font-semibold hover:bg-white/20">
+                  {t}
+                </button>
+              ))}
+            </div>
           </div>
         </Card>
       )}

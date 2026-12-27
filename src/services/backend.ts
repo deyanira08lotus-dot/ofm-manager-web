@@ -18,7 +18,7 @@ import type { NationalState } from "@/game/national";
 import type { FameState } from "@/game/fame";
 import type { SeasonHistoryState } from "@/game/season";
 import type { CompetitionsState } from "@/game/cups";
-import type { FriendlyChallenge, FriendlyRating, LiveSession, UserTransferOffer, WorldLeague } from "@/game/multiplayer";
+import type { FriendlyChallenge, FriendlyRating, LiveChatMsg, LiveSession, UserTransferOffer, WorldLeague } from "@/game/multiplayer";
 import type { LiveAction } from "@/game/livematch";
 import type { ScoutingState } from "@/game/scouting";
 import type { DressingRoomState } from "@/game/dressingroom";
@@ -120,6 +120,7 @@ export interface Backend {
   saveFriendlyRating(r: FriendlyRating): Promise<void>;
   getTopFriendlyRatings(n: number): Promise<FriendlyRating[]>;
   appendLiveAction(id: string, action: LiveAction): Promise<void>;
+  appendLiveChat(id: string, msg: LiveChatMsg): Promise<void>;
   transferPlayerTo(player: Player): Promise<void>;
   /* --- FASE 14: scouting --- */
   getScouting(clubId: string): Promise<ScoutingState | null>;
@@ -531,6 +532,11 @@ const localBackend: Backend = {
   async patchLiveSession(id, patch) {
     const all = read<Record<string, LiveSession>>(LS.liveSessions, {});
     if (all[id]) all[id] = { ...all[id], ...patch, updatedAt: Date.now() };
+    write(LS.liveSessions, all);
+  },
+  async appendLiveChat(id, msg) {
+    const all = read<Record<string, LiveSession>>(LS.liveSessions, {});
+    if (all[id]) all[id] = { ...all[id], chat: [...(all[id].chat ?? []), msg].slice(-40), updatedAt: Date.now() };
     write(LS.liveSessions, all);
   },
   async appendLiveAction(id, action) {
@@ -1001,6 +1007,13 @@ const firebaseBackend: Backend = {
   async patchLiveSession(id, patch) {
     const { doc, updateDoc } = await import("firebase/firestore");
     await updateDoc(doc(fb()!.db, "liveSessions", id), JSON.parse(JSON.stringify({ ...patch, updatedAt: Date.now() })));
+  },
+  async appendLiveChat(id, msg) {
+    const { doc, updateDoc, arrayUnion } = await import("firebase/firestore");
+    await updateDoc(doc(fb()!.db, "liveSessions", id), {
+      chat: arrayUnion(JSON.parse(JSON.stringify(msg))),
+      updatedAt: Date.now(),
+    });
   },
   async appendLiveAction(id, action) {
     const { doc, updateDoc, arrayUnion } = await import("firebase/firestore");
