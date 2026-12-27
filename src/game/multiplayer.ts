@@ -531,3 +531,48 @@ export const OFFER_STATUS_STYLE: Record<UserTransferOffer["status"], string> = {
   rechazada: "border-rose-500/40 bg-rose-500/10 text-rose-300",
   liquidada: "border-sky-500/40 bg-sky-500/10 text-sky-300",
 };
+
+/* ------------------------------------------------------------------ */
+/* Desafíos de amistoso entre managers reales                          */
+/* ------------------------------------------------------------------ */
+
+export interface FriendlyChallenge {
+  id: string;
+  fromUid: string;
+  fromClubId: string;
+  fromClubName: string;
+  fromManager: string;
+  toUid: string;
+  toClubId: string;
+  toClubName: string;
+  /** El que desafía juega de local */
+  fromHome: boolean;
+  status: "pendiente" | "aceptada" | "rechazada" | "jugada";
+  createdAt: number;
+  resolvedAt?: number;
+  homeGoals?: number;
+  awayGoals?: number;
+}
+
+export function buildChallenge(params: {
+  fromClub: Club;
+  fromUid: string;
+  toClubId: string;
+  toClubName: string;
+  toUid: string;
+  fromHome: boolean;
+}): FriendlyChallenge {
+  return {
+    id: uid("chal"),
+    fromUid: params.fromUid,
+    fromClubId: params.fromClub.id,
+    fromClubName: params.fromClub.name,
+    fromManager: params.fromClub.managerName,
+    toUid: params.toUid,
+    toClubId: params.toClubId,
+    toClubName: params.toClubName,
+    fromHome: params.fromHome,
+    status: "pendiente",
+    createdAt: Date.now(),
+  };
+}

@@ -3,7 +3,7 @@
  * partidos de liga/copas marcados, agenda del día seleccionado, acceso
  * rápido al amistoso en días libres.
  */
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { CalendarDays, ChevronLeft, ChevronRight } from "lucide-react";
 import { Badge, Button, Card, EmptyState } from "@/components/ui";
 import { useGame } from "@/state/GameContext";
@@ -43,7 +43,18 @@ function dateKey(iso: string): string {
 }
 
 export default function CalendarPage() {
-  const { club, world, competitions, league, playFriendlyMatch, startLiveFriendly, simulating } = useGame();
+  const {
+    club, world, competitions, league, playFriendlyMatch, startLiveFriendly, simulating, user,
+    challengesIn, challengesOut, sendFriendlyChallenge, respondFriendlyChallenge, startLiveChallenge, refreshChallenges,
+  } = useGame();
+  const humans = useMemo(
+    () => (world ? world.members.filter((m) => m.ownerUid && !m.isAi && m.ownerUid !== user?.uid) : []),
+    [world, user]
+  );
+  const [humanId, setHumanId] = useState("");
+  const [humanHome, setHumanHome] = useState(true);
+  const [chMsg, setChMsg] = useState<{ text: string; ok: boolean } | null>(null);
+  useEffect(() => { refreshChallenges().catch(() => {}); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const today = dateKey(gameNow().toISOString());
 
   const rivals = useMemo(
@@ -68,7 +79,7 @@ export default function CalendarPage() {
     };
 
     if (world) {
-      for (const f of userFixtures(world)) {
+      for (const f of world.fixtures.filter((x) => x.homeId === club.id || x.awayId === club.id)) {
         const isHome = f.homeId === club.id;
         const opponentId = isHome ? f.awayId : f.homeId;
         const opponent = worldMember(world, opponentId);
@@ -371,6 +382,110 @@ export default function CalendarPage() {
             )}
           </div>
         )}
+      </Card>
+
+      <Card dense title="Amistosos con managers reales" subtitle="Desafiá a otro usuario; si acepta, dirigís el partido en directo">
+        <div className="space-y-3 px-4 pb-4">
+          {humans.length === 0 ? (
+            <p className="text-sm text-white/50">
+              Todavía no hay otros managers reales en tu liga mundial. Cuando se sumen, vas a poder desafiarlos desde acá.
+            </p>
+          ) : (
+            <>
+              <label className="block text-xs text-white/50">
+                Manager rival
+                <select
+                  value={humanId || humans[0].id}
+                  onChange={(e) => setHumanId(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-sm text-white/85"
+                >
+                  {humans.map((m) => (
+                    <option key={m.id} value={m.id}>{m.name} · {m.managerName}</option>
+                  ))}
+                </select>
+              </label>
+              <div className="grid grid-cols-2 gap-2">
+                {[{ label: "Local", value: true }, { label: "Visitante", value: false }].map((o) => (
+                  <button
+                    key={o.label}
+                    onClick={() => setHumanHome(o.value)}
+                    className={`rounded-lg border px-3 py-2 text-sm font-semibold ${
+                      humanHome === o.value
+                        ? "border-emerald-500/50 bg-emerald-500/15 text-emerald-300"
+                        : "border-white/10 bg-white/5 text-white/60"
+                    }`}
+                  >
+                    {o.label}
+                  </button>
+                ))}
+              </div>
+              <Button
+                onClick={async () => {
+                  setChMsg(null);
+                  const m = humans.find((h) => h.id === (humanId || humans[0].id));
+                  if (!m || !m.ownerUid) return;
+                  try {
+                    const err = await sendFriendlyChallenge({ clubId: m.id, clubName: m.name, uid: m.ownerUid }, humanHome);
+                    setChMsg(err ? { text: err, ok: false } : { text: `Desafío enviado a ${m.name}.`, ok: true });
+                  } catch (e) {
+                    setChMsg({ text: "Error: " + (e instanceof Error ? e.message : String(e)), ok: false });
+                  }
+                }}
+              >
+                Enviar desafío
+              </Button>
+            </>
+          )}
+          {chMsg && <p className={`text-xs ${chMsg.ok ? "text-emerald-400" : "text-rose-400"}`}>{chMsg.text}</p>}
+
+          {challengesIn.filter((c) => c.status === "pendiente").map((c) => (
+            <div key={c.id} className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3">
+              <p className="text-sm font-semibold">{c.fromClubName} te desafía</p>
+              <p className="text-xs text-white/50">Manager {c.fromManager} · amistoso</p>
+              <div className="mt-2 grid grid-cols-2 gap-2">
+                <Button onClick={async () => setChMsg({ text: (await respondFriendlyChallenge(c.id, true)) ?? "Desafío aceptado: ahora él dirige el partido y te llega el resultado.", ok: true })}>Aceptar</Button>
+                <Button variant="ghost" onClick={async () => setChMsg({ text: (await respondFriendlyChallenge(c.id, false)) ?? "Desafío rechazado.", ok: true })}>Rechazar</Button>
+              </div>
+            </div>
+          ))}
+
+          {challengesOut.filter((c) => c.status !== "rechazada").map((c) => (
+            <div key={c.id} className="rounded-xl border border-white/10 bg-white/5 p-3">
+              <p className="text-sm font-semibold">Desafío a {c.toClubName}</p>
+              {c.status === "pendiente" && <p className="text-xs text-white/50">Esperando respuesta…</p>}
+              {c.status === "aceptada" && (
+                <div className="mt-2">
+                  <p className="mb-2 text-xs text-emerald-300">¡Aceptó! Ya podés jugar el amistoso.</p>
+                  <Button
+                    onClick={async () => {
+                      const err = await startLiveChallenge(c.id);
+                      if (err) setChMsg({ text: err, ok: false });
+                      else navigate("/directo");
+                    }}
+                  >
+                    Dirigir el partido en directo
+                  </Button>
+                </div>
+              )}
+              {c.status === "jugada" && (
+                <p className="text-xs text-white/60">
+                  Jugado: {c.fromHome ? c.fromClubName : c.toClubName} {c.homeGoals}–{c.awayGoals} {c.fromHome ? c.toClubName : c.fromClubName}
+                </p>
+              )}
+            </div>
+          ))}
+
+          {challengesIn.filter((c) => c.status === "jugada").map((c) => (
+            <div key={c.id} className="rounded-xl border border-white/10 bg-white/5 p-3">
+              <p className="text-sm font-semibold">Amistoso contra {c.fromClubName}</p>
+              <p className="text-xs text-white/60">
+                {c.fromHome ? c.fromClubName : c.toClubName} {c.homeGoals}–{c.awayGoals} {c.fromHome ? c.toClubName : c.fromClubName}
+              </p>
+            </div>
+          ))}
+
+          <Button variant="ghost" onClick={() => refreshChallenges().catch(() => {})}>Actualizar desafíos</Button>
+        </div>
       </Card>
     </div>
   );

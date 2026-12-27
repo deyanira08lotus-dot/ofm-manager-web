@@ -76,10 +76,10 @@ import {
   type PressQuestion, type TalkPreview,
 } from "@/game/dressingroom";
 import {
-  acceptUserOffer, buildOffer, createWorldLeague, isMember, joinWorldLeague, leaveWorldLeague,
+  acceptUserOffer, buildChallenge, buildOffer, createWorldLeague, isMember, joinWorldLeague, leaveWorldLeague,
   commitWorldLiveResult, nextWorldFixture, playWorldRound, settleOffer, startWorldLeague, validateOffer,
   worldLeagueId, worldMember,
-  type UserTransferOffer, type WorldLeague,
+  type FriendlyChallenge, type UserTransferOffer, type WorldLeague,
 } from "@/game/multiplayer";
 import { SQUAD_MAX } from "@/game/market";
 import { uid } from "@/game/rng";
@@ -196,6 +196,12 @@ interface GameState {
   liveMatch: LiveMatchState | null;
   startLiveMatch(): Promise<string | null>;
   startLiveFriendly(opts?: { rivalId?: string; userHome?: boolean }): Promise<string | null>;
+  challengesIn: FriendlyChallenge[];
+  challengesOut: FriendlyChallenge[];
+  sendFriendlyChallenge(target: { clubId: string; clubName: string; uid: string }, fromHome: boolean): Promise<string | null>;
+  respondFriendlyChallenge(id: string, accept: boolean): Promise<string | null>;
+  startLiveChallenge(id: string): Promise<string | null>;
+  refreshChallenges(): Promise<void>;
   advanceLiveMatch(toMinute: number): void;
   liveSubstitution(outId: string, inId: string): string | null;
   liveTacticChange(patch: Partial<Tactics>): string | null;
@@ -228,6 +234,8 @@ export function GameProvider({ children }: { children: ReactNode }) {
   const [world, setWorld] = useState<WorldLeague | null>(null);
   const [offersIn, setOffersIn] = useState<UserTransferOffer[]>([]);
   const [offersOut, setOffersOut] = useState<UserTransferOffer[]>([]);
+  const [challengesIn, setChallengesIn] = useState<FriendlyChallenge[]>([]);
+  const [challengesOut, setChallengesOut] = useState<FriendlyChallenge[]>([]);
   const [scouting, setScouting] = useState<ScoutingState | null>(null);
   const [dressingRoom, setDressingRoom] = useState<DressingRoomState | null>(null);
   const [liveMatch, setLiveMatch] = useState<LiveMatchState | null>(null);
@@ -442,6 +450,10 @@ export function GameProvider({ children }: { children: ReactNode }) {
           backend.getOffersFrom(u.uid).catch(() => []),
         ]);
         setOffersIn(inc);
+        Promise.all([
+          backend.getChallengesFor(u.uid).catch(() => []),
+          backend.getChallengesFrom(u.uid).catch(() => []),
+        ]).then(([ci, co]) => { setChallengesIn(ci); setChallengesOut(co); });
 
         // Liquidación diferida: el comprador paga al entrar
         const toSettle = out.filter((o) => o.status === "aceptada");
@@ -1212,6 +1224,8 @@ export function GameProvider({ children }: { children: ReactNode }) {
       world,
       offersIn,
       offersOut,
+      challengesIn,
+      challengesOut,
       inWorld: !!(world && club && isMember(world, club.id)),
 
       async joinWorld() {
@@ -1454,6 +1468,67 @@ export function GameProvider({ children }: { children: ReactNode }) {
         return null;
       },
 
+      async sendFriendlyChallenge(target, fromHome) {
+        if (!club || !user) return "Sin sesión";
+        if (challengesOut.some((c) => c.toClubId === target.clubId && c.status === "pendiente")) {
+          return "Ya le enviaste un desafío a ese manager; espera su respuesta.";
+        }
+        const ch = buildChallenge({
+          fromClub: club, fromUid: user.uid, toClubId: target.clubId,
+          toClubName: target.clubName, toUid: target.uid, fromHome,
+        });
+        await backend.sendChallenge(ch);
+        setChallengesOut((prev) => [ch, ...prev]);
+        return null;
+      },
+
+      async respondFriendlyChallenge(id, accept) {
+        const ch = challengesIn.find((c) => c.id === id);
+        if (!ch) return "Desafío no encontrado.";
+        const next: FriendlyChallenge = { ...ch, status: accept ? "aceptada" : "rechazada", resolvedAt: Date.now() };
+        await backend.updateChallenge(next);
+        setChallengesIn((prev) => prev.map((c) => (c.id === id ? next : c)));
+        return null;
+      },
+
+      async refreshChallenges() {
+        if (!user) return;
+        const [ci, co] = await Promise.all([
+          backend.getChallengesFor(user.uid).catch(() => []),
+          backend.getChallengesFrom(user.uid).catch(() => []),
+        ]);
+        setChallengesIn(ci);
+        setChallengesOut(co);
+      },
+
+      async startLiveChallenge(id) {
+        if (!club || !world) return "Sin datos (necesitas estar en una liga mundial).";
+        const ch = challengesOut.find((c) => c.id === id);
+        if (!ch || ch.status !== "aceptada") return "El desafío no está aceptado.";
+        const rival = worldMember(world, ch.toClubId);
+        if (!rival) return "No encuentro al rival en tu liga mundial.";
+        const userTeam = buildUserTeam(club, players, coachLevel);
+        const rivalTeam = buildAiTeam(rival, rival.country, `${world.id}:challenge:${ch.id}`);
+        rivalTeam.name = rival.name;
+        rivalTeam.short = rival.shortName;
+        rivalTeam.colors = rival.colors;
+        const lm = createLiveMatch({
+          id: `mf_${uid("x").slice(-6)}`,
+          seed: `challenge:${ch.id}`,
+          date: gameNow().toISOString(),
+          competition: `Amistoso vs ${ch.toClubName}`,
+          round: null,
+          leagueId: world.id,
+          fixtureId: null,
+          home: ch.fromHome ? userTeam : rivalTeam,
+          away: ch.fromHome ? rivalTeam : userTeam,
+          neutral: false,
+        });
+        lm.challengeId = ch.id;
+        setLiveMatch(lm);
+        return null;
+      },
+
       async startLiveFriendly(opts) {
         if (!club || !league) return "Sin datos";
         const rivals = league.clubs.filter((c) => !c.isUser);
@@ -1508,7 +1583,17 @@ export function GameProvider({ children }: { children: ReactNode }) {
 
         /* Amistoso dirigido en directo: no puntúa ni toca finanzas/fama, solo la condición de los jugadores */
         if (!finished.fixtureId && finished.id.startsWith("mf_")) {
-          if (league) {
+          if (finished.challengeId) {
+            const ch = challengesOut.find((c) => c.id === finished.challengeId);
+            if (ch) {
+              const done: FriendlyChallenge = {
+                ...ch, status: "jugada", resolvedAt: Date.now(),
+                homeGoals: match.home.goals, awayGoals: match.away.goals,
+              };
+              setChallengesOut((prev) => prev.map((c) => (c.id === ch.id ? done : c)));
+              backend.updateChallenge(done).catch((e) => console.warn("updateChallenge", e));
+            }
+          } else if (league) {
             const nextLeague: LeagueState = JSON.parse(JSON.stringify(league));
             applyMatchToLeague(nextLeague, match, { countStats: false });
             nextLeague.lastMatchId = match.id;
@@ -1616,7 +1701,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
     [
       ready, user, profile, club, players, rawPlayers, staff, news, rankings, league, market,
       academy, draft, staffMarket, staffEffects, national, fame, achievements, seasonHistory,
-      integrity, lastSeasonSummary, competitions, world, offersIn, offersOut, managerStats,
+      integrity, lastSeasonSummary, competitions, world, offersIn, offersOut, challengesIn, challengesOut, managerStats,
       notifications, notifPrefs, scouting, dressingRoom, chemistry, concerns, liveMatch,
       matches, lastMatch, loadingClub, simulating, error, coachLevel, loadEverything,
     ]

@@ -354,6 +354,29 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    /* Desafíos de amistoso entre managers reales.
+       El que desafía crea; el desafiado acepta/rechaza; el que desafió
+       marca 'jugada' con el marcador.                                        */
+    match /friendlyChallenges/{chId} {
+      allow read: if signedIn()
+                  && (resource.data.fromUid == request.auth.uid || resource.data.toUid == request.auth.uid);
+      allow create: if signedIn()
+                    && request.resource.data.fromUid == request.auth.uid
+                    && request.resource.data.toUid != request.auth.uid
+                    && request.resource.data.status == 'pendiente';
+      allow update: if signedIn()
+                    && unchanged('fromUid') && unchanged('toUid') && unchanged('createdAt')
+                    && (
+                         (resource.data.toUid == request.auth.uid
+                           && resource.data.status == 'pendiente'
+                           && request.resource.data.status in ['aceptada','rechazada'])
+                         || (resource.data.fromUid == request.auth.uid
+                           && resource.data.status == 'aceptada'
+                           && request.resource.data.status == 'jugada')
+                       );
+      allow delete: if false;
+    }
+
     /* Rankings agregados: los escribe SOLO el cron `rebuildRankings`.
        Una lectura devuelve el top completo (coste O(1) por usuario).       */
     match /rankings/{doc}       { allow read: if signedIn(); allow write: if false; }

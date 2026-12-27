@@ -72,6 +72,8 @@ export interface LiveMatchState {
   /** Minutos de posesión acumulados y posesión inicial del local */
   hold?: Record<Side, number>;
   possBase?: number;
+  /** Amistoso contra un manager real: id del desafío */
+  challengeId?: string;
 }
 
 export type PlayRoute = "posesion" | "bandas" | "centro" | "contra" | "largo";

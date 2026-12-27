@@ -18,7 +18,7 @@ import type { NationalState } from "@/game/national";
 import type { FameState } from "@/game/fame";
 import type { SeasonHistoryState } from "@/game/season";
 import type { CompetitionsState } from "@/game/cups";
-import type { UserTransferOffer, WorldLeague } from "@/game/multiplayer";
+import type { FriendlyChallenge, UserTransferOffer, WorldLeague } from "@/game/multiplayer";
 import type { ScoutingState } from "@/game/scouting";
 import type { DressingRoomState } from "@/game/dressingroom";
 import { fb, firebaseConfigured, useCloudFunctions } from "@/lib/firebase";
@@ -108,6 +108,10 @@ export interface Backend {
   getOffersFor(uid: string): Promise<UserTransferOffer[]>;
   getOffersFrom(uid: string): Promise<UserTransferOffer[]>;
   updateOffer(offer: UserTransferOffer): Promise<void>;
+  sendChallenge(c: FriendlyChallenge): Promise<void>;
+  getChallengesFor(uid: string): Promise<FriendlyChallenge[]>;
+  getChallengesFrom(uid: string): Promise<FriendlyChallenge[]>;
+  updateChallenge(c: FriendlyChallenge): Promise<void>;
   transferPlayerTo(player: Player): Promise<void>;
   /* --- FASE 14: scouting --- */
   getScouting(clubId: string): Promise<ScoutingState | null>;
@@ -141,6 +145,7 @@ const LS = {
   competitions: "fm.competitions",
   worlds: "fm.worlds",
   offers: "fm.offers",
+  challenges: "fm.challenges",
   scouting: "fm.scouting",
   dressing: "fm.dressing",
 };
@@ -490,6 +495,20 @@ const localBackend: Backend = {
   async updateOffer(offer) {
     const all = read<UserTransferOffer[]>(LS.offers, []);
     write(LS.offers, all.map((o) => (o.id === offer.id ? offer : o)));
+  },
+  async sendChallenge(c) {
+    const all = read<FriendlyChallenge[]>(LS.challenges, []);
+    write(LS.challenges, [c, ...all].slice(0, 100));
+  },
+  async getChallengesFor(uid) {
+    return read<FriendlyChallenge[]>(LS.challenges, []).filter((c) => c.toUid === uid);
+  },
+  async getChallengesFrom(uid) {
+    return read<FriendlyChallenge[]>(LS.challenges, []).filter((c) => c.fromUid === uid);
+  },
+  async updateChallenge(c) {
+    const all = read<FriendlyChallenge[]>(LS.challenges, []);
+    write(LS.challenges, all.map((x) => (x.id === c.id ? c : x)));
   },
   async transferPlayerTo(player) {
     const players = read<Record<string, Player>>(LS.players, {});
@@ -909,6 +928,26 @@ const firebaseBackend: Backend = {
   async updateOffer(offer) {
     const { doc, setDoc } = await import("firebase/firestore");
     await setDoc(doc(fb()!.db, "transferOffers", offer.id), offer, { merge: true });
+  },
+  async sendChallenge(c) {
+    const { doc, setDoc } = await import("firebase/firestore");
+    await setDoc(doc(fb()!.db, "friendlyChallenges", c.id), c);
+  },
+  async getChallengesFor(uid) {
+    const { collection, getDocs, limit, query, where } = await import("firebase/firestore");
+    const q = query(collection(fb()!.db, "friendlyChallenges"), where("toUid", "==", uid), limit(30));
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => d.data() as FriendlyChallenge);
+  },
+  async getChallengesFrom(uid) {
+    const { collection, getDocs, limit, query, where } = await import("firebase/firestore");
+    const q = query(collection(fb()!.db, "friendlyChallenges"), where("fromUid", "==", uid), limit(30));
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => d.data() as FriendlyChallenge);
+  },
+  async updateChallenge(c) {
+    const { doc, setDoc } = await import("firebase/firestore");
+    await setDoc(doc(fb()!.db, "friendlyChallenges", c.id), c, { merge: true });
   },
   async transferPlayerTo(player) {
     const { doc, updateDoc } = await import("firebase/firestore");
