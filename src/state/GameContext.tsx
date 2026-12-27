@@ -22,6 +22,7 @@ import {
 } from "@/game/livematch";
 import type { MatchResult } from "@/game/match";
 import { pressStory } from "@/game/press";
+import { buildGala } from "@/game/gala";
 import { derbyRivalId, DERBY_GATE_BONUS } from "@/game/rivalry";
 import { ensureGoals, goalsAfterMatch, settleGoals } from "@/game/goals";
 import { applyDischarge, applyTreatment, canDischarge, canTreat, treatCost } from "@/game/medical";
@@ -87,8 +88,8 @@ import {
   commitWorldLiveResult, nextWorldFixture, playWorldRound, settleOffer, startWorldLeague, validateOffer,
   worldLeagueId, worldMember,
   applyRatingResult, emptyRating, ELO_START, QUICK_CHAT,
-  cupBracket, seedCup,
-  type FriendlyChallenge, type FriendlyRating, type LiveChatMsg, type LiveSession, type ManagerCup, type UserTransferOffer, type WorldLeague,
+  cupBracket, seedCup, makeLeagueCode, PRIVATE_LEAGUE_MAX,
+  type PrivateLeague, type FriendlyChallenge, type FriendlyRating, type LiveChatMsg, type LiveSession, type ManagerCup, type UserTransferOffer, type WorldLeague,
 } from "@/game/multiplayer";
 import { SQUAD_MAX } from "@/game/market";
 import { uid } from "@/game/rng";
@@ -224,6 +225,10 @@ interface GameState {
   createManagerCup(name: string, size: 4 | 8): Promise<string | null>;
   joinManagerCup(id: string): Promise<string | null>;
   startManagerCup(id: string): Promise<string | null>;
+  privateLeagues: PrivateLeague[];
+  loadPrivateLeagues(): Promise<void>;
+  createPrivateLeague(name: string): Promise<string | null>;
+  joinPrivateLeague(code: string): Promise<string | null>;
   respondFriendlyChallenge(id: string, accept: boolean): Promise<string | null>;
   startLiveChallenge(id: string): Promise<string | null>;
   /** Partido en vivo con el rival humano conectado */
@@ -329,6 +334,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
   const apiRef = useRef<GameState | null>(null);
   const [challengesOut, setChallengesOut] = useState<FriendlyChallenge[]>([]);
   const [managerCups, setManagerCups] = useState<ManagerCup[]>([]);
+  const [privateLeagues, setPrivateLeagues] = useState<PrivateLeague[]>([]);
   const [pvpWaiting, setPvpWaiting] = useState<{ challengeId: string; rivalName: string } | null>(null);
   const [pvpId, setPvpId] = useState<string | null>(null);
   const [openSessions, setOpenSessions] = useState<string[]>([]);
@@ -565,7 +571,19 @@ export function GameProvider({ children }: { children: ReactNode }) {
           const roll = rolloverSeason({ club: c, players: squad, staff: st, league: lg, history: sh });
           const removed = squad.filter((p) => !roll.players.some((x) => x.id === p.id)).map((p) => p.id);
           const prevGoals = c.board.goals;
+          const gala = buildGala(mergePlayers(squad, lg), c, { season: c.seasonId, position: roll.summary.position, points: roll.summary.points });
+          const prevGalas = c.board.galas ?? [];
           c = roll.club;
+          c = { ...c, board: { ...c.board, galas: [gala, ...prevGalas].slice(0, 5) } };
+          const galaTop = gala.awards.find((a) => a.id === "best");
+          const galaItem: NewsItem = {
+            id: uid("news"), clubId: c.id, date: gameNow().toISOString(), category: "prensa",
+            title: galaTop ? `Gala ${gala.season}: ${galaTop.winner}, jugador de la temporada` : `Gala de premios ${gala.season}`,
+            body: gala.awards.map((a) => `${a.icon} ${a.title}: ${a.winner}`).join("\n") + "\nMira la gala completa en Fama y legado.",
+            read: false, important: true,
+          };
+          setNews((prev) => [galaItem, ...prev]);
+          backend.addNews(c.id, galaItem).catch(() => {});
           if (prevGoals) {
             const st = settleGoals(prevGoals, c);
             c = st.club;
@@ -2008,6 +2026,32 @@ export function GameProvider({ children }: { children: ReactNode }) {
         return null;
       },
 
+      privateLeagues,
+      async loadPrivateLeagues() {
+        if (!user) return;
+        setPrivateLeagues(await backend.listMyPrivateLeagues(user.uid).catch(() => []));
+      },
+      async createPrivateLeague(name) {
+        if (!club || !user) return "Sin sesión";
+        const l: PrivateLeague = {
+          id: uid("pl"), name: name.trim().slice(0, 40) || "Liga de amigos", code: makeLeagueCode(),
+          creatorUid: user.uid, createdAt: Date.now(), playerUids: [user.uid], results: [],
+          members: [{ uid: user.uid, clubId: club.id, clubName: club.name, manager: profile?.managerName ?? club.managerName }],
+        };
+        await backend.createPrivateLeague(l);
+        setPrivateLeagues(await backend.listMyPrivateLeagues(user.uid).catch(() => [l]));
+        return null;
+      },
+      async joinPrivateLeague(code) {
+        if (!club || !user) return "Sin sesión";
+        const l = await backend.findPrivateLeagueByCode(code.trim().toUpperCase());
+        if (!l) return "No existe ninguna liga con ese código.";
+        if (l.playerUids.includes(user.uid)) return "Ya estás en esa liga.";
+        if (l.members.length >= PRIVATE_LEAGUE_MAX) return "La liga está llena.";
+        await backend.joinPrivateLeague(l.id, { uid: user.uid, clubId: club.id, clubName: club.name, manager: profile?.managerName ?? club.managerName });
+        setPrivateLeagues(await backend.listMyPrivateLeagues(user.uid).catch(() => []));
+        return null;
+      },
       managerCups,
       async loadManagerCups() {
         setManagerCups(await backend.listManagerCups().catch(() => []));
@@ -2303,6 +2347,23 @@ export function GameProvider({ children }: { children: ReactNode }) {
               };
               setChallengesOut((prev) => prev.map((c) => (c.id === ch.id ? done : c)));
               backend.updateChallenge(done).catch((e) => console.warn("updateChallenge", e));
+              // Liga privada: si ambos managers comparten liga, el resultado cuenta en su tabla
+              if (user) {
+                const homeUid = ch.fromHome ? ch.fromUid : ch.toUid;
+                const awayUid = ch.fromHome ? ch.toUid : ch.fromUid;
+                (async () => {
+                  const mine = await backend.listMyPrivateLeagues(user.uid);
+                  for (const pl of mine) {
+                    if (pl.playerUids.includes(ch.fromUid) && pl.playerUids.includes(ch.toUid)) {
+                      await backend.addPrivateResult(pl.id, {
+                        id: ch.id, homeUid, awayUid, homeGoals: match.home.goals, awayGoals: match.away.goals,
+                        winnerUid: done.winnerUid ?? null, at: Date.now(),
+                      });
+                    }
+                  }
+                  setPrivateLeagues(await backend.listMyPrivateLeagues(user.uid).catch(() => []));
+                })().catch((e) => console.warn("liga privada", e));
+              }
               // Partido de un torneo de managers: se registra el resultado y, si era la final, se corona al campeón
               if (ch.cupId && ch.cupMatchId && done.winnerUid) {
                 const cupId = ch.cupId;

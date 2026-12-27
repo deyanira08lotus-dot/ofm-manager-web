@@ -18,7 +18,7 @@ import type { NationalState } from "@/game/national";
 import type { FameState } from "@/game/fame";
 import type { SeasonHistoryState } from "@/game/season";
 import type { CompetitionsState } from "@/game/cups";
-import type { CupEntrant, FriendlyChallenge, FriendlyRating, LiveChatMsg, LiveSession, ManagerCup, UserTransferOffer, WorldLeague } from "@/game/multiplayer";
+import type { CupEntrant, FriendlyChallenge, FriendlyRating, LiveChatMsg, LiveSession, ManagerCup, PrivateLeague, PrivateResult, UserTransferOffer, WorldLeague } from "@/game/multiplayer";
 import type { LiveAction } from "@/game/livematch";
 import type { ScoutingState } from "@/game/scouting";
 import type { DressingRoomState } from "@/game/dressingroom";
@@ -115,6 +115,12 @@ export interface Backend {
   createManagerCup(cup: ManagerCup): Promise<void>;
   joinManagerCup(id: string, entrant: CupEntrant): Promise<void>;
   patchManagerCup(id: string, patch: Record<string, unknown>): Promise<void>;
+  /** Ligas privadas entre amigos */
+  listMyPrivateLeagues(uid: string): Promise<PrivateLeague[]>;
+  findPrivateLeagueByCode(code: string): Promise<PrivateLeague | null>;
+  createPrivateLeague(league: PrivateLeague): Promise<void>;
+  joinPrivateLeague(id: string, entrant: CupEntrant): Promise<void>;
+  addPrivateResult(id: string, result: PrivateResult): Promise<void>;
   sendChallenge(c: FriendlyChallenge): Promise<void>;
   getChallengesFor(uid: string): Promise<FriendlyChallenge[]>;
   getChallengesFrom(uid: string): Promise<FriendlyChallenge[]>;
@@ -163,6 +169,7 @@ const LS = {
   challenges: "fm.challenges",
   liveSessions: "fm.liveSessions",
   managerCups: "fm.managerCups",
+  privateLeagues: "fm.privateLeagues",
   ratings: "fm.friendlyRatings",
   scouting: "fm.scouting",
   dressing: "fm.dressing",
@@ -513,6 +520,17 @@ const localBackend: Backend = {
   async updateOffer(offer) {
     const all = read<UserTransferOffer[]>(LS.offers, []);
     write(LS.offers, all.map((o) => (o.id === offer.id ? offer : o)));
+  },
+  async listMyPrivateLeagues(uid) { return read<PrivateLeague[]>(LS.privateLeagues, []).filter((l) => l.playerUids.includes(uid)); },
+  async findPrivateLeagueByCode(code) { return read<PrivateLeague[]>(LS.privateLeagues, []).find((l) => l.code === code) ?? null; },
+  async createPrivateLeague(l) { write(LS.privateLeagues, [l, ...read<PrivateLeague[]>(LS.privateLeagues, [])].slice(0, 50)); },
+  async joinPrivateLeague(id, e) {
+    write(LS.privateLeagues, read<PrivateLeague[]>(LS.privateLeagues, []).map((l) =>
+      l.id === id && !l.playerUids.includes(e.uid) ? { ...l, members: [...l.members, e], playerUids: [...l.playerUids, e.uid] } : l));
+  },
+  async addPrivateResult(id, r) {
+    write(LS.privateLeagues, read<PrivateLeague[]>(LS.privateLeagues, []).map((l) =>
+      l.id === id && !l.results.some((x) => x.id === r.id) ? { ...l, results: [...l.results, r] } : l));
   },
   async listManagerCups() { return read<ManagerCup[]>(LS.managerCups, []); },
   async getManagerCup(id) { return read<ManagerCup[]>(LS.managerCups, []).find((c) => c.id === id) ?? null; },
@@ -1002,6 +1020,28 @@ const firebaseBackend: Backend = {
   async updateOffer(offer) {
     const { doc, setDoc } = await import("firebase/firestore");
     await setDoc(doc(fb()!.db, "transferOffers", offer.id), offer, { merge: true });
+  },
+  async listMyPrivateLeagues(uid) {
+    const { collection, getDocs, query, where } = await import("firebase/firestore");
+    const snap = await getDocs(query(collection(fb()!.db, "privateLeagues"), where("playerUids", "array-contains", uid)));
+    return snap.docs.map((d) => d.data() as PrivateLeague).sort((a, b) => b.createdAt - a.createdAt);
+  },
+  async findPrivateLeagueByCode(code) {
+    const { collection, getDocs, query, where, limit } = await import("firebase/firestore");
+    const snap = await getDocs(query(collection(fb()!.db, "privateLeagues"), where("code", "==", code), limit(1)));
+    return snap.empty ? null : (snap.docs[0].data() as PrivateLeague);
+  },
+  async createPrivateLeague(l) {
+    const { doc, setDoc } = await import("firebase/firestore");
+    await setDoc(doc(fb()!.db, "privateLeagues", l.id), JSON.parse(JSON.stringify(l)));
+  },
+  async joinPrivateLeague(id, e) {
+    const { doc, updateDoc, arrayUnion } = await import("firebase/firestore");
+    await updateDoc(doc(fb()!.db, "privateLeagues", id), { members: arrayUnion(e), playerUids: arrayUnion(e.uid) });
+  },
+  async addPrivateResult(id, r) {
+    const { doc, updateDoc, arrayUnion } = await import("firebase/firestore");
+    await updateDoc(doc(fb()!.db, "privateLeagues", id), { results: arrayUnion(JSON.parse(JSON.stringify(r))) });
   },
   async listManagerCups() {
     const { collection, getDocs, limit, query } = await import("firebase/firestore");

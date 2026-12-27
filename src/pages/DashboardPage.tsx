@@ -22,7 +22,7 @@ import { ensureGoals } from "@/game/goals";
 export default function DashboardPage() {
   const {
     club, players, news, rankings, staff, league, lastMatch, market, academy, competitions,
-    notifications, chemistry, concerns, derbyId,
+    notifications, chemistry, concerns, derbyId, offersIn, challengesIn, challengesOut, liveMatch,
   } = useGame();
 
   const next = useMemo(() => (league ? nextFixture(league) : null), [league]);
@@ -81,6 +81,39 @@ export default function DashboardPage() {
           </div>
         </div>
       </div>
+
+      {/* Resumen del día */}
+      {(() => {
+        const hurt = players.filter((p) => p.injury && p.injury.daysOut > 0 && !/sanci/i.test(p.injury.name)).length;
+        const susp = players.filter((p) => p.injury && p.injury.daysOut > 0 && /sanci/i.test(p.injury.name)).length;
+        const rumors = (club.board.rumors ?? []).filter((r) => r.status === "abierto").length;
+        const offers = (market?.incomingOffers.length ?? 0) + offersIn.filter((o) => o.status === "pendiente").length;
+        const duels = challengesIn.filter((c) => c.status === "pendiente").length + challengesOut.filter((c) => c.status === "aceptada").length;
+        const ready = next && isPlayable(next);
+        const goals = ensureGoals(club, !!derbyId).board.goals?.list ?? [];
+        const tiles: { icon: string; label: string; sub: string; to: string; hot?: boolean }[] = [];
+        if (liveMatch && !liveMatch.finished) tiles.push({ icon: "🔴", label: "Partido en directo", sub: "Volver al partido", to: "/directo", hot: true });
+        tiles.push(next
+          ? { icon: "⚽", label: ready ? "¡Toca jugar!" : "Próximo partido", sub: ready ? `Contra ${clubOf(league!, next.homeId === club.id ? next.awayId : next.homeId)?.name ?? "rival"}` : realTimeUntil(next.date), to: "/liga", hot: !!ready }
+          : { icon: "⚽", label: "Sin partido de liga", sub: "Mira Calendario", to: "/calendario" });
+        if (duels) tiles.push({ icon: "⚔️", label: `${duels} desafío(s)`, sub: "De otros managers", to: "/calendario", hot: true });
+        if (hurt || susp) tiles.push({ icon: "🩹", label: `${hurt} lesionado(s)`, sub: susp ? `${susp} sancionado(s) · Enfermería` : "Ir a Enfermería", to: "/entrenamiento", hot: hurt > 0 });
+        if (rumors) tiles.push({ icon: "📰", label: `${rumors} rumor(es)`, sub: "Otro club pregunta por tus jugadores", to: "/mercado", hot: true });
+        if (offers) tiles.push({ icon: "💰", label: `${offers} oferta(s)`, sub: "Por tus jugadores", to: "/mercado" });
+        const doneG = goals.filter((g) => g.done).length;
+        if (goals.length) tiles.push({ icon: "🎯", label: `Metas ${doneG}/${goals.length}`, sub: "Objetivos de la directiva", to: "/" });
+        return (
+          <div className="fm-scroll-x -mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
+            {tiles.map((t) => (
+              <button key={t.label} onClick={() => navigate(t.to)}
+                      className={`shrink-0 rounded-2xl border px-3.5 py-2.5 text-left transition hover:brightness-110 ${t.hot ? "border-amber-500/40 bg-amber-500/10" : "border-white/10 bg-white/4"}`}>
+                <p className="text-sm font-bold">{t.icon} {t.label}</p>
+                <p className="text-[11px] text-white/50">{t.sub}</p>
+              </button>
+            ))}
+          </div>
+        );
+      })()}
 
       {/* Centro de notificaciones (FASE 13) */}
       {notifications.length > 0 && (

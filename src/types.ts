@@ -217,7 +217,7 @@ export interface Club {
   finances: Finances;
   fanbase: Fanbase;
   tactics: Tactics;
-  board: { confidence: number; objective: string; patience: number; chairman: string; goals?: BoardGoals; rumors?: Rumor[] };
+  board: { confidence: number; objective: string; patience: number; chairman: string; goals?: BoardGoals; rumors?: Rumor[]; galas?: Gala[] };
   training: { intensity: number; focus: string; lastTrainedAt?: number; preseasonSeason?: string };
   squadSize: number;
   seasonId: string;
@@ -240,6 +240,14 @@ export interface BoardGoal {
   bonus: number;
 }
 export interface BoardGoals { season: string; list: BoardGoal[] }
+
+/** Gala de premios de fin de temporada */
+export interface GalaAward { id: string; icon: string; title: string; winner: string; detail: string; playerId?: string }
+export interface Gala {
+  season: string;
+  awards: GalaAward[];
+  xi: { playerId: string; name: string; pos: string; rating: number }[];
+}
 
 /** Rumor de interés de otro club por un jugador */
 export interface Rumor {

@@ -762,3 +762,62 @@ export function applyRatingResult(
     updatedAt: Date.now(),
   };
 }
+
+
+/* ------------------------------------------------------------------ */
+/* Ligas privadas entre amigos                                          */
+/* ------------------------------------------------------------------ */
+
+export interface PrivateResult {
+  id: string;           // id del desafío
+  homeUid: string;
+  awayUid: string;
+  homeGoals: number;
+  awayGoals: number;
+  winnerUid: string | null;
+  at: number;
+}
+
+export interface PrivateLeague {
+  id: string;
+  name: string;
+  code: string;
+  creatorUid: string;
+  createdAt: number;
+  members: CupEntrant[];
+  playerUids: string[];
+  results: PrivateResult[];
+}
+
+export const PRIVATE_LEAGUE_MAX = 12;
+
+export interface PrivateRow {
+  uid: string; clubName: string; manager: string;
+  played: number; won: number; drawn: number; lost: number; gf: number; ga: number; points: number;
+}
+
+export function privateTable(league: PrivateLeague): PrivateRow[] {
+  const rows = new Map<string, PrivateRow>();
+  for (const m of league.members) {
+    rows.set(m.uid, { uid: m.uid, clubName: m.clubName, manager: m.manager, played: 0, won: 0, drawn: 0, lost: 0, gf: 0, ga: 0, points: 0 });
+  }
+  for (const r of league.results) {
+    const h = rows.get(r.homeUid), a = rows.get(r.awayUid);
+    if (!h || !a) continue;
+    h.played++; a.played++;
+    h.gf += r.homeGoals; h.ga += r.awayGoals; a.gf += r.awayGoals; a.ga += r.homeGoals;
+    const winner = r.winnerUid ?? (r.homeGoals > r.awayGoals ? r.homeUid : r.awayGoals > r.homeGoals ? r.awayUid : null);
+    if (winner === r.homeUid) { h.won++; a.lost++; h.points += 3; }
+    else if (winner === r.awayUid) { a.won++; h.lost++; a.points += 3; }
+    else { h.drawn++; a.drawn++; h.points++; a.points++; }
+  }
+  return [...rows.values()].sort((x, y) =>
+    y.points - x.points || (y.gf - y.ga) - (x.gf - x.ga) || y.gf - x.gf || x.clubName.localeCompare(y.clubName));
+}
+
+export function makeLeagueCode(): string {
+  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  let out = "";
+  for (let i = 0; i < 6; i++) out += chars[Math.floor(Math.random() * chars.length)];
+  return out;
+}

@@ -36,6 +36,7 @@ const NAV: NavItem[] = [
   { to: "/calendario", label: "Calendario", icon: <Calendar size={18} />, mobile: true },
   { to: "/copas", label: "Copas", icon: <Trophy size={18} /> },
   { to: "/torneos", label: "Torneos de managers", icon: <Swords size={18} /> },
+  { to: "/ligas-amigos", label: "Ligas con amigos", icon: <Flag size={18} /> },
   { to: "/club", label: "Club", icon: <ShieldHalf size={18} /> },
   { to: "/finanzas", label: "Economía", icon: <Coins size={18} /> },
   { to: "/noticias", label: "Noticias", icon: <Newspaper size={18} /> },

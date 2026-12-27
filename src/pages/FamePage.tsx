@@ -20,6 +20,7 @@ const TABS = [
   { key: "logros", label: "Logros", icon: <Award size={15} /> },
   { key: "records", label: "Récords", icon: <Medal size={15} /> },
   { key: "leyendas", label: "Leyendas", icon: <Crown size={15} /> },
+  { key: "gala", label: "Gala", icon: <Trophy size={15} /> },
 ] as const;
 
 export default function FamePage() {
@@ -267,6 +268,46 @@ export default function FamePage() {
                 </button>
               );
             })}
+          </div>
+        )
+      )}
+
+      {/* ------------------------- GALA ------------------------- */}
+      {tab === "gala" && (
+        (club.board.galas ?? []).length === 0 ? (
+          <EmptyState icon={<Trophy />} title="Aún no hay gala"
+                      text="Al terminar cada temporada se entregan los premios del club: jugador del año, Bota de Oro, Guante de Oro, joven revelación y el once ideal." />
+        ) : (
+          <div className="space-y-4">
+            {(club.board.galas ?? []).map((g) => (
+              <Card key={g.season} title={`Gala de la temporada ${g.season}`} subtitle="Premios del club">
+                <div className="grid gap-2 sm:grid-cols-2">
+                  {g.awards.map((a) => (
+                    <button key={a.id} onClick={() => a.playerId && navigate(`/jugador/${a.playerId}`)}
+                            className="flex items-start gap-3 rounded-xl border border-white/8 bg-white/3 p-3 text-left">
+                      <span className="text-2xl">{a.icon}</span>
+                      <span className="min-w-0">
+                        <span className="block text-[10px] uppercase tracking-wider text-white/35">{a.title}</span>
+                        <span className="block truncate font-bold">{a.winner}</span>
+                        <span className="block text-[11px] text-white/45">{a.detail}</span>
+                      </span>
+                    </button>
+                  ))}
+                </div>
+                {g.xi.length > 0 && (
+                  <div className="mt-4">
+                    <p className="mb-2 text-[10px] uppercase tracking-wider text-white/35">Once ideal</p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {g.xi.map((p) => (
+                        <span key={p.playerId} className="rounded-lg bg-white/6 px-2 py-1 text-xs">
+                          <b className="text-turf-300">{p.pos}</b> {p.name} <span className="text-white/40">{p.rating.toFixed(1)}</span>
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </Card>
+            ))}
           </div>
         )
       )}
