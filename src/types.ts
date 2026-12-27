@@ -272,6 +272,8 @@ export interface Club {
   /** Dorsales por jugador y números retirados */
   numbers?: Record<string, number>;
   retiredNumbers?: { number: number; name: string }[];
+  /** Jugadores del mercado marcados con estrella (copia de sus datos: el escaparate se renueva) */
+  favorites?: { id: string; name: string; overall: number; potential: number; age: number; position: string; nationality: string; price: number; savedAt: string }[];
   /** Respuesta a la rueda de prensa previa de un partido */
   pressReply?: { fixtureId: string; choice: string; text: string };
   /** Versión del calendario: 2 = tiempo real de Chile */

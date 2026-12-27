@@ -4,6 +4,7 @@
  */
 import { isWinterWindow, windowEndsIn, isClosingWindow, agentsFor, negotiateWithAgent } from "@/game/market";
 import { useEffect, useMemo, useState } from "react";
+import type { Player } from "@/types";
 import {
   ArrowRightLeft, Check, Filter, Handshake, Inbox, Loader2, Search, SlidersHorizontal, Tag, TrendingUp, X,
 } from "lucide-react";
@@ -43,12 +44,12 @@ function topAttrs(p: Listing["player"]): [keyof Listing["player"]["attributes"],
 export default function MarketPage() {
   const {
     club, players, market, bid, signPlayer, buyLoanOption, listForSale, unlist, toggleLoan,
-    acceptOffer, rejectOffer, renewContract, answerRumor, swapPlayer,
+    acceptOffer, rejectOffer, renewContract, answerRumor, swapPlayer, toggleFavorite,
   } = useGame();
   const [swapId, setSwapId] = useState("");
   const [agentId, setAgentId] = useState<"" | "duro" | "flexible" | "amigo">("");
 
-  const [tab, setTab] = useState<"buscar" | "ofertas" | "rumores" | "vender" | "historial">("buscar");
+  const [tab, setTab] = useState<"buscar" | "favoritos" | "ofertas" | "rumores" | "vender" | "historial">("buscar");
   const [f, setF] = useState<MarketFilters>(DEFAULT_FILTERS);
   const [showFilters, setShowFilters] = useState(false);
   const [target, setTarget] = useState<Listing | null>(null);
@@ -160,6 +161,7 @@ export default function MarketPage() {
       <div className="fm-scroll-x flex gap-2 overflow-x-auto pb-1">
         {([
           ["buscar", `Buscar (${listings.length})`],
+          ["favoritos", `⭐ Favoritos (${(club.favorites ?? []).length})`],
           ["ofertas", `Ofertas (${market.incomingOffers.length})`],
           ["rumores", `Rumores (${(club?.board.rumors ?? []).filter((r) => r.status === "abierto").length})`],
           ["vender", "Mi plantilla"],
@@ -305,6 +307,10 @@ export default function MarketPage() {
                     <div className="mt-2 flex items-center gap-2">
                       <Bar value={p.overall} className="flex-1" />
                       <span className="text-[10px] text-white/35">→ {p.potential}</span>
+                      <span role="button" aria-label="Favorito" onClick={(e) => { e.stopPropagation(); toggleFavorite(p, l.askingPrice); }}
+                            className="shrink-0 px-1 text-lg leading-none">
+                        {(club.favorites ?? []).some((x) => x.id === p.id) ? "⭐" : "☆"}
+                      </span>
                     </div>
                     {n && (
                       <p className={`mt-2 truncate rounded px-2 py-1 text-[10px] ${
@@ -319,6 +325,37 @@ export default function MarketPage() {
             </div>
           )}
         </>
+      )}
+
+      {tab === "favoritos" && (
+        (club.favorites ?? []).length === 0 ? (
+          <EmptyState icon={<Filter />} title="Sin favoritos" text="Toca la estrella ☆ de un jugador en Buscar para seguirlo aquí y ver si cambia su precio." />
+        ) : (
+          <div className="grid gap-3 md:grid-cols-2">
+            {(club.favorites ?? []).map((fv) => {
+              const live = market.listings.find((l) => l.player.id === fv.id);
+              const diff = live ? live.askingPrice - fv.price : 0;
+              return (
+                <Card key={fv.id} dense>
+                  <div className="flex items-center gap-3">
+                    <Rating value={fv.overall} size="lg" />
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate font-semibold">{countryFlag(fv.nationality)} {fv.name}</p>
+                      <p className="text-[11px] text-white/45">{fv.age} años · {POSITION_MAP[fv.position as keyof typeof POSITION_MAP]?.label ?? fv.position} · pot. {fv.potential}</p>
+                      <p className="text-[11px] text-white/45">
+                        {live
+                          ? `En el mercado: ${live.kind === "free" ? "Libre" : money(live.askingPrice)}${diff !== 0 && live.kind !== "free" ? (diff < 0 ? ` · ⬇ bajó ${money(-diff)}` : ` · ⬆ subió ${money(diff)}`) : ""}`
+                          : `Ya no está en el escaparate · último precio ${money(fv.price)}`}
+                      </p>
+                    </div>
+                    <button onClick={() => toggleFavorite({ id: fv.id } as Player, fv.price)} className="px-1 text-lg">⭐</button>
+                  </div>
+                  {live && <Button className="mt-2 w-full" onClick={() => openNegotiation(live)}>Negociar</Button>}
+                </Card>
+              );
+            })}
+          </div>
+        )
       )}
 
       {/* ------------------------- OFERTAS ------------------------- */}

@@ -145,6 +145,7 @@ interface GameState {
   setTicketPrice(price: number): Promise<void>;
   setChant(key: string): Promise<void>;
   setShirtNumber(playerId: string, n: number | null): Promise<string | null>;
+  toggleFavorite(p: Player, price: number): Promise<void>;
   retireShirtNumber(playerId: string): Promise<string | null>;
   answerRivalPress(fixtureId: string, choice: "humilde" | "responder" | "ignorar"): Promise<string>;
   setMemberFee(fee: number): Promise<void>;
@@ -1440,6 +1441,17 @@ export function GameProvider({ children }: { children: ReactNode }) {
         setClub(updated);
         await backend.saveClub(updated);
         return null;
+      },
+
+      async toggleFavorite(p, price) {
+        if (!club) return;
+        const cur = club.favorites ?? [];
+        const next = cur.some((x) => x.id === p.id)
+          ? cur.filter((x) => x.id !== p.id)
+          : [...cur, { id: p.id, name: p.name, overall: p.overall, potential: p.potential, age: p.age, position: p.position, nationality: p.nationality, price, savedAt: gameNow().toISOString() }].slice(-30);
+        const updated = { ...club, favorites: next, updatedAt: Date.now() };
+        setClub(updated);
+        await backend.saveClub(updated);
       },
 
       async setShirtNumber(playerId, n) {
