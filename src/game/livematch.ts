@@ -20,6 +20,7 @@ import type {
   ConditionUpdate, MatchEvent, MatchPlayerLine, MatchResult, MatchSideResult,
   MatchTeamInput, MatchTeamStats, StatUpdate,
 } from "./match";
+import { crowdMoodOf, weatherFor, WEATHER, type WeatherKind } from "./weather";
 import { teamPower, type GoalReplayInfo, type ShotMark } from "./match";
 import { POSITION_MAP } from "./data/traits";
 import { Rng, clamp } from "./rng";
@@ -109,6 +110,12 @@ export interface LiveMatchState {
   shootout?: Shootout;
   /** Partido oficial con horario: instante real (ms) del pitazo inicial */
   kickoffAt?: number;
+  /** Clima del partido */
+  weather?: WeatherKind;
+  /** Apoyo base de la hinchada local (0-100) */
+  homeSupport?: number;
+  /** Ánimo de la hinchada local en este minuto (-1 a +1) */
+  crowdMood?: number;
 }
 
 /** Lado que dirige quien mira la pantalla */
@@ -204,12 +211,16 @@ export function createLiveMatch(input: {
   viewSide?: Side;
   humanSides?: Side[];
   shootoutOnDraw?: boolean;
+  /** Apoyo de la hinchada local (0-100); por defecto 55 */
+  homeSupport?: number;
 }): LiveMatchState {
   const userSide: Side = input.simSide ?? (input.home.isUser ? "home" : "away");
   const state: LiveMatchState = {
     id: input.id,
     seed: input.seed,
     date: input.date,
+    weather: weatherFor(input.seed, input.date).kind,
+    homeSupport: input.homeSupport ?? 55,
     competition: input.competition,
     round: input.round ?? null,
     leagueId: input.leagueId ?? null,
@@ -361,6 +372,10 @@ export function advanceLive(state: LiveMatchState, toMinute: number): AdvanceRes
     next.rngCursor += 1;
     const rng = new Rng(`${next.seed}:m${minute}:${next.rngCursor}:${next.adjustments}:${next.subsUsed.home}${next.subsUsed.away}`);
     const power = currentPowers(next);
+    const wx = WEATHER[next.weather ?? "nublado"];
+    // Rain/wind: un buen césped del local reduce el castigo
+    const mood = next.neutral ? 0 : crowdMoodOf(next.goals.home, next.goals.away, minute, next.homeSupport ?? 55);
+    next.crowdMood = mood;
 
     next.plays ??= [];
     next.hold ??= { home: 0, away: 0 };
@@ -398,7 +413,7 @@ export function advanceLive(state: LiveMatchState, toMinute: number): AdvanceRes
 
       // Desgaste físico (el ritmo y la presión cansan más)
       for (const s of onPitch) {
-        const drain = (0.34 - s.player.attributes.stamina / 900) * (0.7 + tactics.tempo / 130 + tactics.pressing / 320) * modsBy[side].fatigue;
+        const drain = (0.34 - s.player.attributes.stamina / 900) * (0.7 + tactics.tempo / 130 + tactics.pressing / 320) * modsBy[side].fatigue * wx.fatigue;
         s.fatigue += Math.max(0.08, drain);
         s.minutesPlayed += 1;
       }
@@ -410,7 +425,7 @@ export function advanceLive(state: LiveMatchState, toMinute: number): AdvanceRes
       const tempo = 0.82 + tactics.tempo / 100 * 0.34 + m.tempo / 220;
       const chanceRate =
         Math.max(2, Math.min(15, 4.6 + (power[side].att + m.att - power[foe].def) / 8.5 + (power[side].mid - power[foe].mid) / 22 + momentumBoost)) *
-        tempo * modsBy[side].rate * (holder === side ? 1.12 : 0.88) / 90;
+        tempo * modsBy[side].rate * (holder === side ? 1.12 : 0.88) * wx.rate * (1 + (side === "home" ? mood * 0.06 : mood * -0.03)) / 90;
 
       if (rng.chance(chanceRate)) {
         resolveChance(next, side, minute, rng, power, push, routeBy[side], modsBy[side]);

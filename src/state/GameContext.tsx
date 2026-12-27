@@ -98,6 +98,8 @@ import { uid } from "@/game/rng";
 import { gameNow } from "@/game/time";
 import type { Fixture } from "@/game/league";
 import { applyAbsentPlan } from "@/game/absent";
+import { positionsBefore, roundResults, roundScorers } from "@/game/roundReport";
+import { coachNameOf, coachQuote } from "@/game/rivals";
 import { addUnseenReplay } from "@/lib/replays";
 import { kickoffOf, phaseOf, scheduledMinute, breakEndsAt, MIN_MS } from "@/game/schedule";
 
@@ -333,6 +335,7 @@ function buildWorldLiveMatch(world: WorldLeague, club: Club, players: Player[], 
     fixtureId: fx.id,
     home: isHome ? userTeam : aiTeam,
     away: isHome ? aiTeam : userTeam,
+    homeSupport: isHome ? Math.min(95, 30 + club.reputation * 0.55) : Math.min(95, 28 + rival.rating * 0.6),
   });
   lm.kickoffAt = kick;
   return lm;
@@ -2643,6 +2646,39 @@ export function GameProvider({ children }: { children: ReactNode }) {
         setLiveMatch(null);
         backend.saveMatch(club.id, match).catch(() => {});
         if (finished.fixtureId) applyMatchEffectsToLeague(match, true);
+
+        /* Resumen de la jornada: resultados, goleador, movimiento en la tabla y palabras del técnico rival */
+        if (finished.fixtureId && nextWorld && world) {
+          try {
+            const rd = finished.round ?? 0;
+            const before = positionsBefore(world);
+            const after = positionsBefore(nextWorld);
+            const lines = roundResults(nextWorld, rd, finished.fixtureId);
+            const top = roundScorers(nextWorld, rd, match, club.id)[0];
+            const mePrev = before[club.id], meNow = after[club.id];
+            const moveTxt = mePrev && meNow
+              ? meNow < mePrev ? `Subes del ${mePrev}º al ${meNow}º puesto.` : meNow > mePrev ? `Bajas del ${mePrev}º al ${meNow}º puesto.` : `Sigues en el ${meNow}º puesto.`
+              : "";
+            const mySide = match.userSide ?? "home";
+            const myG = mySide === "home" ? match.home.goals : match.away.goals;
+            const thG = mySide === "home" ? match.away.goals : match.home.goals;
+            const rivalId = mySide === "home" ? match.away.clubId : match.home.clubId;
+            const rivalName = mySide === "home" ? match.away.name : match.home.name;
+            const rivalIsAi = !!worldMember(nextWorld, rivalId)?.isAi;
+            const moment = myG > thG ? "lose" : myG < thG ? "win" : "draw"; // lo que dice el técnico RIVAL
+            const coachTxt = rivalIsAi ? `\n🎙️ ${coachNameOf(rivalId)} (${rivalName}): «${coachQuote(rivalId, moment, finished.fixtureId)}»` : "";
+            const rItem: NewsItem = {
+              id: uid("news"), clubId: club.id, date: match.date, category: "partido",
+              title: `📰 Resumen de la jornada ${rd}`,
+              body: lines.map((l) => `${l.mine ? "➡️ " : ""}${l.home} ${l.hg}-${l.ag} ${l.away}`).join("\n")
+                + (top ? `\n⚽ Goleador de la fecha: ${top.name} (${top.club}, ${top.goals} gol${top.goals === 1 ? "" : "es"})` : "")
+                + (moveTxt ? `\n📊 ${moveTxt}` : "") + coachTxt,
+              read: false,
+            };
+            setNews((prev) => [rItem, ...prev]);
+            backend.addNews(club.id, rItem).catch(() => {});
+          } catch (e) { console.warn("resumen de jornada", e); }
+        }
 
         const us = match.userSide === "home" ? match.home : match.away;
         const them = match.userSide === "home" ? match.away : match.home;

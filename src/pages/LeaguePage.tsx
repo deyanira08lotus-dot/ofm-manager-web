@@ -19,7 +19,9 @@ import { formatGameDate, gameNow } from "@/game/time";
 import { kickoffLabel, kickoffOf, phaseOf, scheduledMinute } from "@/game/schedule";
 import type { Player } from "@/types";
 import { navigate } from "@/lib/router";
-import { rivalStyleOf } from "@/game/rivals";
+import { rivalStyleOf, coachNameOf, coachQuote } from "@/game/rivals";
+import { weatherFor } from "@/game/weather";
+import { teamOfRound } from "@/game/roundReport";
 import { PARACHUTE, PROMOTION_BONUS, zoneOf } from "@/game/season";
 
 const TABS = [
@@ -226,6 +228,16 @@ export default function LeaguePage() {
               <p className="font-bold text-white/80">{st.icon} Informe del rival: {st.label}</p>
               <p className="mt-0.5 text-white/50">{st.desc}</p>
               <p className="mt-1.5 text-turf-300"><b>Cómo ganarle:</b> {st.tip}</p>
+              <p className="mt-1.5 text-white/55">🎙️ <b>{coachNameOf(rival.id)}</b>: «{coachQuote(rival.id, "pre", next?.id ?? "")}»</p>
+            </div>
+          );
+        })()}
+        {next && world.status === "en_juego" && (() => {
+          const wx = weatherFor(`${world.id}:${next.id}:${world.seasonId}`, next.date);
+          return (
+            <div className="mt-3 rounded-xl border border-white/10 bg-white/4 p-3 text-xs">
+              <p className="font-bold text-white/80">{wx.icon} Pronóstico: {wx.label}</p>
+              <p className="mt-0.5 text-white/50">{wx.desc}</p>
             </div>
           );
         })()}
@@ -272,6 +284,33 @@ export default function LeaguePage() {
           </p>
         )}
       </Card>
+
+      {(() => {
+        const lastRound = next ? next.round - 1 : world.round;
+        if (lastRound < 1 || !world.fixtures.some((f) => f.round === lastRound && f.played)) return null;
+        const myMatch = matches.find((m) => m.leagueId === world.id && m.round === lastRound) ?? null;
+        const xi = teamOfRound(world, lastRound, myMatch, club.id);
+        if (xi.length < 8) return null;
+        const rows: [string, string][] = [["POR", "Portero"], ["DEF", "Defensas"], ["MED", "Medios"], ["DEL", "Delanteros"]];
+        return (
+          <Card title={`⭐ Once ideal · Jornada ${lastRound}`} subtitle="Los mejor valorados de toda la liga">
+            <div className="space-y-2">
+              {rows.map(([g, label]) => (
+                <div key={g}>
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-white/35">{label}</p>
+                  <div className="mt-1 flex flex-wrap gap-1.5">
+                    {xi.filter((p) => p.group === g).map((p) => (
+                      <span key={p.name + p.club} className={`rounded-lg border px-2 py-1 text-[11px] ${p.mine ? "border-turf-500/50 bg-turf-500/15 font-bold" : "border-white/10 bg-white/4"}`}>
+                        {p.name} <span className="text-white/40">({p.club})</span> <b className="text-amber-500">{p.rating.toFixed(1)}</b>
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </Card>
+        );
+      })()}
 
       <div className="fm-scroll-x flex gap-2 overflow-x-auto pb-1">
         {TABS.map((t) => (

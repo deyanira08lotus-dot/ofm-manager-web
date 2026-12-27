@@ -18,6 +18,7 @@ import {
 } from "@/game/livematch";
 import { navigate } from "@/lib/router";
 import { feedback, vibrate } from "@/lib/sfx";
+import { WEATHER, crowdLabel } from "@/game/weather";
 import { liveRoundScores, liveTable, spectateGoals } from "@/game/liveRound";
 import { QUICK_CHAT } from "@/game/multiplayer";
 import type { Tactics } from "@/types";
@@ -364,6 +365,21 @@ export default function LiveMatchPage() {
           )}
         </div>
       </div>
+
+      {!liveMatch.finished && (liveMatch.weather || liveMatch.crowdMood !== undefined) && (
+        <div className="flex flex-wrap items-center justify-center gap-2 text-[11px]">
+          {liveMatch.weather && (
+            <span title={WEATHER[liveMatch.weather].desc} className="rounded-full border border-white/10 bg-white/4 px-2.5 py-1">
+              {WEATHER[liveMatch.weather].icon} {WEATHER[liveMatch.weather].label}
+            </span>
+          )}
+          {!liveMatch.neutral && liveMatch.crowdMood !== undefined && (
+            <span className="rounded-full border border-white/10 bg-white/4 px-2.5 py-1">
+              {crowdLabel(liveMatch.crowdMood).icon} {crowdLabel(liveMatch.crowdMood).text}
+            </span>
+          )}
+        </div>
+      )}
 
       {/* Jornada en vivo: otros partidos y tabla provisional */}
       {liveMatch.fixtureId && world && (() => {
