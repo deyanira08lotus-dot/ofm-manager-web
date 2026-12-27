@@ -13,7 +13,7 @@ import { COUNTRIES, COUNTRY_BY_CODE } from "./data/countries";
 import { Rng, uid } from "./rng";
 import { quickSim, simulateMatch, type MatchResult } from "./match";
 import { buildAiTeam, buildUserTeam, type LeagueClub } from "./league";
-import { addDays, gameNow, seasonIdOf } from "./time";
+import { addDays, evening, gameNow, seasonIdOf } from "./time";
 import { preseasonOpen } from "./training";
 
 /* ------------------------------------------------------------------ */
@@ -156,7 +156,7 @@ export function createNationalCup(club: Club, userRating: number): CupState {
     name: `Copa de ${country.name}`,
     seasonId: seasonIdOf(),
     teams,
-    ties: buildBracket(teams, addDays(gameNow(), 3), rng),
+    ties: buildBracket(teams, evening(addDays(gameNow(), 3)), rng),
     round: 1,
     totalRounds: 4,
     status: "activa",
@@ -192,7 +192,7 @@ export function createInternationalCup(club: Club, userRating: number): CupState
     name: "Copa Intercontinental de Clubes",
     seasonId: seasonIdOf(),
     teams,
-    ties: buildBracket(teams, addDays(gameNow(), 5), rng),
+    ties: buildBracket(teams, evening(addDays(gameNow(), 5)), rng),
     round: 1,
     totalRounds: 4,
     status: "activa",
@@ -225,7 +225,7 @@ export function createSuperCup(club: Club, userRating: number): CupState {
       round: 1,
       homeId: userTeam.id,
       awayId: rival.id,
-      date: addDays(gameNow(), 2).toISOString(),
+      date: evening(addDays(gameNow(), 2)).toISOString(),
       played: false,
       homeGoals: null,
       awayGoals: null,
@@ -259,7 +259,7 @@ export function createSummerCup(club: Club, userRating: number): CupState {
     name: "Copa de Verano",
     seasonId: seasonIdOf(),
     teams,
-    ties: buildBracket(teams, addDays(gameNow(), 1), rng),
+    ties: buildBracket(teams, evening(addDays(gameNow(), 1)), rng),
     round: 1,
     totalRounds: 2,
     status: "activa",
@@ -476,7 +476,7 @@ function settleCupTie(params: {
       const winners = tiesOfRound(cup, cup.round).map((t) => t.winnerId!).filter(Boolean);
       const rng = new Rng(`${cup.kind}:${cup.seasonId}:r${cup.round + 1}`);
       const drawn = rng.shuffle(winners);
-      const nextDate = addDays(gameNow(), ROUND_GAP_DAYS);
+      const nextDate = evening(addDays(gameNow(), ROUND_GAP_DAYS));
       for (let i = 0; i < drawn.length; i += 2) {
         cup.ties.push({
           id: `t${cup.round + 1}_${i / 2}`,
@@ -511,7 +511,7 @@ function settleCupTie(params: {
         const winner = hg === ag ? (shootout(`${r}${i}`, h.rating, a.rating)[0] > 0 ? h.id : a.id) : hg > ag ? h.id : a.id;
         cup.ties.push({
           id: `t${r + 1}_${i / 2}`, round: r + 1, homeId: h.id, awayId: a.id,
-          date: addDays(gameNow(), ROUND_GAP_DAYS * (r - cup.round + 1)).toISOString(),
+          date: evening(addDays(gameNow(), ROUND_GAP_DAYS * (r - cup.round + 1))).toISOString(),
           played: true, homeGoals: hg, awayGoals: ag, penalties: null, winnerId: winner,
         });
         next.push(winner);

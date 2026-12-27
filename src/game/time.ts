@@ -6,12 +6,47 @@
  */
 import { GAME_CONFIG } from "./config";
 
-const REAL_EPOCH = Date.parse(GAME_CONFIG.realEpochISO);
-const GAME_EPOCH = Date.parse(GAME_CONFIG.gameEpochISO);
+/**
+ * TIEMPO REAL (hora de Chile). La fecha del juego es la fecha real de Santiago de Chile:
+ * se devuelve un Date cuyos campos UTC (año, mes, día, hora) coinciden con la hora de pared de Chile.
+ * Así todo el código que usa getUTC* muestra la fecha chilena sin cambios.
+ */
 const RATE = GAME_CONFIG.gameDaysPerRealDay;
+const TZ = "America/Santiago";
+
+const fmt = new Intl.DateTimeFormat("en-US", {
+  timeZone: TZ, hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", second: "numeric",
+});
+
+/** Diferencia (ms) entre la hora de pared de Chile y UTC en un instante real */
+export function chileOffsetMs(realMs: number): number {
+  const parts = fmt.formatToParts(new Date(realMs));
+  const g = (t: string) => Number(parts.find((p) => p.type === t)?.value ?? 0);
+  const wall = Date.UTC(g("year"), g("month") - 1, g("day"), g("hour"), g("minute"), g("second"));
+  return wall - Math.floor(realMs / 1000) * 1000;
+}
 
 export function gameNow(realMs: number = Date.now()): Date {
-  return new Date(GAME_EPOCH + (realMs - REAL_EPOCH) * RATE);
+  return new Date(realMs + chileOffsetMs(realMs));
+}
+
+/** Próximos horarios oficiales de liga: miércoles y domingo a las 20:00 (hora de Chile) */
+export function leagueSlots(n: number, from: Date = gameNow()): Date[] {
+  const out: Date[] = [];
+  const base = Date.UTC(from.getUTCFullYear(), from.getUTCMonth(), from.getUTCDate());
+  for (let d = 0; out.length < n && d < 800; d++) {
+    const day = new Date(base + d * 86400000);
+    const dow = day.getUTCDay();
+    if (dow !== 3 && dow !== 0) continue;
+    const slot = new Date(Date.UTC(day.getUTCFullYear(), day.getUTCMonth(), day.getUTCDate(), 20, 0, 0));
+    if (slot.getTime() > from.getTime() + 20 * 60000) out.push(slot);
+  }
+  return out;
+}
+
+/** Lleva una fecha a las 20:00 del mismo día (hora de Chile) */
+export function evening(d: Date): Date {
+  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), 20, 0, 0));
 }
 
 export function gameNowISO(): string {
@@ -74,7 +109,10 @@ export function realTimeUntil(gameISO: string): string {
   return `${Math.max(1, m)} min`;
 }
 
-/** Instante real (ms) en que ocurre una fecha del juego */
+/** Instante real (ms) en que ocurre una fecha del juego (hora de pared de Chile) */
 export function gameToRealMs(gameISO: string): number {
-  return REAL_EPOCH + (Date.parse(gameISO) - GAME_EPOCH) / RATE;
+  const wall = Date.parse(gameISO);
+  let real = wall - chileOffsetMs(wall - 3 * 3600000);
+  real = wall - chileOffsetMs(real);
+  return real;
 }

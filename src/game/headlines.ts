@@ -22,7 +22,7 @@ export interface Story {
 }
 
 export function buildStories(club: Club, players: Player[], matches: MatchResult[], world: WorldLeague | null): Story[] {
-  const day = Math.floor(gameNow().getTime() / (86400000 * 3));
+  const day = Math.floor(gameNow().getTime() / 86400000);
   const rng = new Rng(`diario:${club.id}:${day}`);
   const out: Story[] = [];
 

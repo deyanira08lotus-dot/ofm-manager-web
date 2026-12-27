@@ -274,6 +274,8 @@ export interface Club {
   retiredNumbers?: { number: number; name: string }[];
   /** Respuesta a la rueda de prensa previa de un partido */
   pressReply?: { fixtureId: string; choice: string; text: string };
+  /** Versión del calendario: 2 = tiempo real de Chile */
+  timeV?: number;
   /** Programa de socios: cuota anual por socio */
   memberFee?: number;
   /** Tutorías: canterano -> veterano que lo apadrina */

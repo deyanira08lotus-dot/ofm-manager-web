@@ -142,10 +142,10 @@ export function windowEndsIn(now: Date = gameNow()): number | null {
   return end ? Math.max(0, Math.ceil((end.getTime() - now.getTime()) / 86400000)) : null;
 }
 
-/** Últimos 9 días de juego (≈3 reales) de la ventana: ofertas relámpago */
+/** Últimos 3 días de la ventana: ofertas relámpago */
 export function isClosingWindow(now: Date = gameNow()): boolean {
   const d = windowEndsIn(now);
-  return d !== null && d <= 9;
+  return d !== null && d <= 3;
 }
 
 export function marketPeriod(now: Date = gameNow()): number {

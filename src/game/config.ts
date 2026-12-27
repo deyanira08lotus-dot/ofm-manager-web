@@ -9,7 +9,7 @@ export const GAME_CONFIG = {
   /** Temporada arranca el 1 de julio */
   seasonStartMonth: 6,
   /** Ritmo del mundo: días de juego que pasan por cada día real */
-  gameDaysPerRealDay: 3,
+  gameDaysPerRealDay: 1,
   /** Ancla del mundo (fecha real) */
   realEpochISO: "2026-01-01T00:00:00.000Z",
   /** Fecha inicial del mundo de juego */

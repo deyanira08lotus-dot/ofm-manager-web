@@ -74,7 +74,7 @@ export default function SettingsPage() {
             {[
               ["Fecha de juego", formatGameDate(gameNow(), { long: true })],
               ["Temporada", seasonIdOf(gameNow())],
-              ["Velocidad", `${GAME_CONFIG.gameDaysPerRealDay} días de juego por día real`],
+              ["Velocidad", "Tiempo real (hora de Chile)"],
               ["Inicio del mundo", formatGameDate(GAME_CONFIG.gameEpochISO, { long: true })],
               ["Versión", GAME_CONFIG.version],
             ].map(([k, v]) => (

@@ -66,7 +66,7 @@ export default function SquadPage() {
     .filter((x) => x.days <= 150)
     .sort((a, b) => a.days - b.days);
   const recov = (days: number) => {
-    const h = (days / 3) * 24; // 3 días de juego = 1 día real
+    const h = (days / 2) * 24; // la curación va al doble de ritmo: 2 días de baja = 1 día real
     return h >= 24 ? `≈ ${Math.round(h / 24 * 10) / 10} días reales` : `≈ ${Math.max(1, Math.round(h))} h reales`;
   };
 
@@ -79,7 +79,7 @@ export default function SquadPage() {
               <button key={p.id} onClick={() => navigate(`/jugador/${p.id}`)} className="flex w-full items-center justify-between gap-2 rounded-xl border border-rose-500/25 bg-rose-500/8 px-3 py-2 text-left">
                 <span className="min-w-0">
                   <span className="block truncate text-sm font-semibold">{p.name}</span>
-                  <span className="block text-[11px] text-white/50">{availability(p)!.long} · vuelve en {p.injury!.daysOut} días de juego ({recov(p.injury!.daysOut)})</span>
+                  <span className="block text-[11px] text-white/50">{availability(p)!.long} · vuelve en ≈ {recov(p.injury!.daysOut).replace("≈ ", "")}</span>
                 </span>
                 <span className="shrink-0 text-lg">{availability(p)!.icon}</span>
               </button>
@@ -102,7 +102,7 @@ export default function SquadPage() {
                   <div className="flex items-center justify-between gap-2">
                     <div className="min-w-0">
                       <p className="truncate text-sm font-bold">{d.player.name}</p>
-                      <p className="text-[11px] text-white/45">en {d.toClub} · vuelve en {Math.round(lp.daysLeft / 3)} días reales</p>
+                      <p className="text-[11px] text-white/45">en {d.toClub} · vuelve en {lp.daysLeft} días</p>
                     </div>
                     <span className="shrink-0 rounded-lg bg-amber-500/15 px-2 py-1 text-xs font-black text-amber-600">{lp.avgRating.toFixed(1)}</span>
                   </div>
@@ -121,7 +121,7 @@ export default function SquadPage() {
               <div key={p.id} className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2 ${days <= 45 ? "border-rose-500/30 bg-rose-500/8" : "border-amber-500/30 bg-amber-500/8"}`}>
                 <div className="min-w-0">
                   <p className="truncate text-sm font-semibold">{p.name} <span className="text-white/40">· {Math.round(p.overall)}</span></p>
-                  <p className="text-[11px] text-white/50">{days <= 0 ? "¡Contrato vencido!" : `Quedan ${days} días de juego (≈ ${Math.max(1, Math.round(days / 3))} días reales)`}</p>
+                  <p className="text-[11px] text-white/50">{days <= 0 ? "¡Contrato vencido!" : `Quedan ${days} días`}</p>
                 </div>
                 <button onClick={() => { try { sessionStorage.setItem("gp_renew", p.id); } catch { /* sin storage */ } navigate("/mercado"); }}
                         className="shrink-0 rounded-lg bg-turf-500 px-3 py-1.5 text-xs font-bold text-[#fff]">Renovar</button>
@@ -241,7 +241,7 @@ export default function SquadPage() {
                 </div>
                 {availability(p) && (
                   <p className={`mt-1.5 inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-bold ${availability(p)!.kind === "suspended" ? "bg-rose-600 text-[#fff]" : "bg-rose-500/20 text-rose-300"}`}>
-                    {availability(p)!.icon} {availability(p)!.short} · {availability(p)!.days} días de juego
+                    {availability(p)!.icon} {availability(p)!.short} · ≈ {recov(availability(p)!.days).replace("≈ ", "")}
                   </p>
                 )}
               </div>

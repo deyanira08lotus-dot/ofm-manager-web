@@ -13,7 +13,7 @@ import { COUNTRY_BY_CODE } from "./data/countries";
 import { styledTactics } from "./rivals";
 import { Rng, uid } from "./rng";
 import { generatePlayer, squadStrength } from "./players";
-import { addDays, gameNow, seasonIdOf } from "./time";
+import { addDays, gameNow, leagueSlots, seasonIdOf } from "./time";
 import { GAME_CONFIG } from "./config";
 import { quickSim, resolveLineup, simulateMatch, type MatchResult, type MatchTeamInput } from "./match";
 
@@ -91,23 +91,6 @@ export interface ScheduledFriendly {
 const PREFIX = ["Atlético", "Real", "Sporting", "Unión", "Racing", "Deportivo", "Club", "FC", "Olímpico", "Nacional"];
 const SUFFIX = ["Valmar", "Ríos", "Aurora", "Montenegro", "Bahía", "Ferrolán", "Nordeste", "Castilar", "Verdal", "Oriente", "Peñalba", "Alborada", "Ribalta", "Costa Azul", "Monteverde", "Santa Vera"];
 
-const ROUND_GAP_DAYS = 2; // mínimo de días de juego entre jornadas (~16 h reales)
-const ROUND_GAP_MAX = 8; // máximo (~2,7 días reales)
-
-/**
- * Reparte las jornadas a lo largo de lo que queda de temporada: antes la liga
- * entera se jugaba en ~15 días reales y luego no había partidos hasta el
- * cierre de temporada.
- */
-function roundGapDays(now: Date, rounds: number): number {
-  const y = now.getUTCFullYear();
-  const startMonth = GAME_CONFIG.seasonStartMonth;
-  const end = Date.UTC(now.getUTCMonth() >= startMonth ? y + 1 : y, startMonth, 1);
-  const daysLeft = Math.floor((end - now.getTime()) / 86400000);
-  const gap = Math.floor((daysLeft - 4) / Math.max(1, rounds));
-  return Math.max(ROUND_GAP_DAYS, Math.min(ROUND_GAP_MAX, gap));
-}
-
 /* ------------------------- Creación de la liga ------------------------- */
 
 function makeAiClubs(rng: Rng, country: string, userRating: number, count: number): LeagueClub[] {
@@ -181,9 +164,9 @@ export function createLeague(club: Club, players: Player[]): LeagueState {
   const allRounds = [...first, ...second];
 
   const fixtures: Fixture[] = [];
-  const gapDays = roundGapDays(now, allRounds.length);
+  const slots = leagueSlots(allRounds.length);
   allRounds.forEach((pairs, idx) => {
-    const date = addDays(now, idx * gapDays).toISOString();
+    const date = slots[idx].toISOString();
     pairs.forEach(([homeId, awayId], j) => {
       fixtures.push({
         id: `f${idx + 1}_${j}`,
@@ -530,11 +513,12 @@ export function recoverConditions(league: LeagueState, elapsedGameDays: number):
   const days = Math.min(30, elapsedGameDays);
   const out: LeagueState = { ...league, conditions: { ...league.conditions } };
   for (const [pid, c] of Object.entries(out.conditions)) {
-    const injuryDays = Math.max(0, (c.injuryDays ?? 0) - days);
+    // Con tiempo real, las bajas se miden en días de juego pero se curan al doble de ritmo (2 por día real)
+    const injuryDays = Math.max(0, Math.round(((c.injuryDays ?? 0) - days * 2) * 100) / 100);
     out.conditions[pid] = {
       form: Math.round(c.form + (58 - c.form) * 0.04 * days),
       morale: Math.round(c.morale + (62 - c.morale) * 0.03 * days),
-      fitness: Math.min(100, Math.round(c.fitness + 6 * days)),
+      fitness: Math.min(100, Math.round(c.fitness + 14 * days)),
       injuryDays: injuryDays > 0 ? injuryDays : undefined,
       injuryName: injuryDays > 0 ? c.injuryName : undefined,
       treated: injuryDays > 0 ? c.treated : undefined,
@@ -556,7 +540,7 @@ export function mergePlayers(players: Player[], league: LeagueState | null): Pla
       morale: c ? c.morale : p.morale,
       fitness: c ? c.fitness : p.fitness,
       injury: c?.injuryDays
-        ? { name: c.injuryName ?? "Lesión", daysOut: c.injuryDays, since: "" }
+        ? { name: c.injuryName ?? "Lesión", daysOut: Math.max(1, Math.ceil(c.injuryDays)), since: "" }
         : p.injury,
       stats: s
         ? {

@@ -96,6 +96,8 @@ import {
 } from "@/game/multiplayer";
 import { SQUAD_MAX } from "@/game/market";
 import { uid, Rng } from "@/game/rng";
+import { GAME_CONFIG } from "@/game/config";
+import { migrateToRealTime } from "@/lib/timeMigration";
 import { gameNow } from "@/game/time";
 import type { Fixture } from "@/game/league";
 import { applyAbsentPlan, PRESET_PATCH } from "@/game/absent";
@@ -457,6 +459,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       const prof = await backend.ensureProfile(u);
       setProfile(prof);
       let c = await backend.getClubByOwner(u.uid);
+      if (c && c.timeV !== 2) c = await migrateToRealTime(c);
       if (c) {
         const [pl, st, nw, mt] = await Promise.all([
           backend.getPlayers(c.id),
@@ -517,8 +520,8 @@ export function GameProvider({ children }: { children: ReactNode }) {
         } else {
           // El mundo avanza aunque el usuario esté desconectado:
           // 1 día real = 3 días de juego de recuperación/curación.
-          const gameDaysElapsed = Math.floor(((Date.now() - (lg.updatedAt ?? Date.now())) / 86400000) * 3);
-          if (gameDaysElapsed > 0) {
+          const gameDaysElapsed = ((Date.now() - (lg.updatedAt ?? Date.now())) / 86400000) * GAME_CONFIG.gameDaysPerRealDay;
+          if (gameDaysElapsed >= 0.25) {
             lg = { ...recoverConditions(lg, gameDaysElapsed), updatedAt: Date.now() };
             backend.saveLeague(lg).catch(() => {});
           }
@@ -917,8 +920,8 @@ export function GameProvider({ children }: { children: ReactNode }) {
       if (liveActiveRef.current) return;
       setLeague((cur) => {
         if (!cur) return cur;
-        const gd = Math.floor(((Date.now() - (cur.updatedAt ?? Date.now())) / 86400000) * 3);
-        if (gd < 1) return cur;
+        const gd = ((Date.now() - (cur.updatedAt ?? Date.now())) / 86400000) * GAME_CONFIG.gameDaysPerRealDay;
+        if (gd < 0.25) return cur;
         const next = { ...recoverConditions(cur, gd), updatedAt: Date.now() };
         backend.saveLeague(next).catch(() => {});
         return next;

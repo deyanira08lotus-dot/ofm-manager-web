@@ -21,7 +21,7 @@ import { COUNTRY_BY_CODE, COUNTRIES } from "./data/countries";
 import { Rng, uid } from "./rng";
 import type { LiveAction } from "./livematch";
 import type { MatchTeamInput } from "./match";
-import { addDays, gameNow, seasonIdOf } from "./time";
+import { gameNow, leagueSlots, seasonIdOf } from "./time";
 
 /* ------------------------------------------------------------------ */
 /* Tipos                                                               */
@@ -72,7 +72,6 @@ export interface UserTransferOffer {
 }
 
 export const WORLD_CAPACITY = 12;
-const ROUND_GAP_DAYS = 2;
 
 export function worldLeagueId(country: string, division: number, seasonId = seasonIdOf()): string {
   return `${country}_D${division}_${seasonId}`;
@@ -241,11 +240,11 @@ export function startWorldLeague(league: WorldLeague): WorldLeague {
   const first = roundRobin(ids);
   const second = first.map((round) => round.map(([h, a]) => [a, h] as [string, string]));
   const all = [...first, ...second];
-  const now = gameNow();
+  const slots = leagueSlots(all.length);
 
   next.fixtures = [];
   all.forEach((pairs, idx) => {
-    const date = addDays(now, idx * ROUND_GAP_DAYS).toISOString();
+    const date = slots[idx].toISOString();
     pairs.forEach(([homeId, awayId], j) => {
       next.fixtures.push({
         id: `wf${idx + 1}_${j}`,

@@ -182,7 +182,7 @@ export default function MarketPage() {
       {/* ------------------------- BUSCAR ------------------------- */}
       {windowEndsIn() !== null && (
         <p className={`rounded-xl border px-4 py-2.5 text-sm ${isClosingWindow() ? "border-rose-500/40 bg-rose-500/10 text-rose-700" : "border-white/10 bg-white/5 text-white/60"}`}>
-          {isClosingWindow() ? "⏰ ¡El mercado cierra en " : "🗓️ Ventana de mercado abierta: cierra en "}<b>{Math.max(1, Math.round(windowEndsIn()! / 3))} día{Math.round(windowEndsIn()! / 3) > 1 ? "s" : ""} reales</b>
+          {isClosingWindow() ? "⏰ ¡El mercado cierra en " : "🗓️ Ventana de mercado abierta: cierra en "}<b>{Math.max(1, windowEndsIn()!)} día{windowEndsIn()! > 1 ? "s" : ""} reales</b>
           {isClosingWindow() ? ". Hay ofertas relámpago: algunos traspasos salen un 15% más baratos." : "."}
         </p>
       )}
