@@ -397,6 +397,7 @@ export default function LineupPage() {
                   <Rating value={p.overall} size="sm" />
                   <span className="min-w-0 flex-1 truncate text-sm">{countryFlag(p.nationality)} {p.name}</span>
                   <Badge className={GROUP_COLORS[POSITION_MAP[p.position].group]}>{POSITION_MAP[p.position].short}</Badge>
+                  {availability(p) && <span className={`shrink-0 rounded-md px-1.5 py-0.5 text-[10px] font-bold ${availability(p)!.kind === "suspended" ? "bg-rose-600 text-[#fff]" : "bg-rose-500/20 text-rose-300"}`}>{availability(p)!.icon} {availability(p)!.kind === "suspended" ? "Suspendido" : "Lesión"}</span>}
                   <span className="w-9 text-right text-[11px] text-white/40">{Math.round(p.fitness)}%</span>
                 </button>
               ))}
@@ -418,6 +419,7 @@ export default function LineupPage() {
                         <Rating value={p.overall} size="sm" />
                         <span className="min-w-0 flex-1 truncate text-sm">{countryFlag(p.nationality)} {p.name}</span>
                         <Badge className={GROUP_COLORS[POSITION_MAP[p.position].group]}>{POSITION_MAP[p.position].short}</Badge>
+                        {availability(p) && <span className={`shrink-0 rounded-md px-1.5 py-0.5 text-[10px] font-bold ${availability(p)!.kind === "suspended" ? "bg-rose-600 text-[#fff]" : "bg-rose-500/20 text-rose-300"}`}>{availability(p)!.icon} {availability(p)!.kind === "suspended" ? "Suspendido" : "Lesión"}</span>}
                         <span className="w-9 text-right text-[11px]" style={{ color: p.fitness >= 70 ? "#86efac" : p.fitness >= 40 ? "#fde68a" : "#fca5a5" }}>{Math.round(p.fitness)}%</span>
                       </button>
                           <button onClick={(e) => { e.stopPropagation(); setStarterSwapTarget(p.id); }} className="rounded-lg p-1.5 text-white/40 hover:bg-white/10 hover:text-white" title="Cambiar por un titular">
