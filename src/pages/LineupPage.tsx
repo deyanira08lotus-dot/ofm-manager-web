@@ -8,6 +8,8 @@ import { WANT, ABSENT_LABEL, DEFAULT_ABSENT_PLAN, PRESET_PATCH, RULE_COND_LABEL,
 import { useGame } from "@/state/GameContext";
 import { LINEUP_MODES, quickLineup, recommendMode, type LineupMode } from "@/game/autolineup";
 import { rivalStyleOf } from "@/game/rivals";
+import { assistantTips } from "@/game/assistant";
+import { weatherFor } from "@/game/weather";
 import { nextWorldFixture, worldMember } from "@/game/multiplayer";
 import { FORMATIONS, GROUP_COLORS, POSITION_MAP } from "@/game/data/traits";
 import { captainEffect, resolveLineup, teamChemistry, teamPower } from "@/game/match";
@@ -178,6 +180,22 @@ export default function LineupPage() {
           <Button onClick={save}>{saved ? <Check size={15} /> : <Save size={15} />} {saved ? "Guardado" : "Guardar"}</Button>
         </div>
       </header>
+
+      {(() => {
+        const fx = world && club ? nextWorldFixture(world, club.id) : null;
+        const rv = fx && club ? worldMember(world!, fx.homeId === club.id ? fx.awayId : fx.homeId) : null;
+        const wx = fx && world ? weatherFor(`${world.id}:${fx.id}:${world.seasonId}`, fx.date) : null;
+        const tips = assistantTips({ players, tactics, rivalStyle: rv ? rivalStyleOf(rv.id).key : null, rivalName: rv?.name ?? null, weather: wx, home: fx && club ? fx.homeId === club.id : null });
+        return tips.length ? (
+          <Card title="🧑‍🏫 Consejos del asistente" subtitle="Según el rival, el clima y tu plantilla">
+            <div className="space-y-2">
+              {tips.map((t, i) => (
+                <p key={i} className="flex gap-2 rounded-xl bg-white/5 px-3 py-2 text-xs"><span className="text-base leading-none">{t.icon}</span><span className="text-white/75">{t.text}</span></p>
+              ))}
+            </div>
+          </Card>
+        ) : null;
+      })()}
 
       <Card title="Alineación con un toque" subtitle="Arma el once al instante; luego puedes ajustarlo y tocar Guardar">
         {(() => {
