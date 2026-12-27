@@ -13,7 +13,7 @@ import { CLASS_STYLE, money, num, ratingColor } from "@/game/format";
 import { COUNTRIES, countryFlag } from "@/game/data/countries";
 import { ATTRIBUTE_GROUPS, ATTRIBUTE_LABELS, GROUP_COLORS, PLAY_STYLES, POSITION_MAP, POSITIONS } from "@/game/data/traits";
 import {
-  ALL_PERSONALITIES, DEFAULT_FILTERS, filterListings, renewalDemand, SQUAD_MAX, SQUAD_MIN,
+  ALL_PERSONALITIES, clausePriceOf, DEFAULT_FILTERS, filterListings, renewalDemand, SQUAD_MAX, SQUAD_MIN,
   suggestedPrice, type Listing, type MarketFilters,
 } from "@/game/market";
 import { formatGameDate, realTimeUntil } from "@/game/time";
@@ -40,7 +40,7 @@ function topAttrs(p: Listing["player"]): [keyof Listing["player"]["attributes"],
 
 export default function MarketPage() {
   const {
-    club, players, market, bid, signPlayer, listForSale, unlist, toggleLoan,
+    club, players, market, bid, signPlayer, buyLoanOption, listForSale, unlist, toggleLoan,
     acceptOffer, rejectOffer, renewContract, answerRumor,
   } = useGame();
 
@@ -94,6 +94,24 @@ export default function MarketPage() {
       const err = await signPlayer(target.id);
       if (err) setMsg({ text: err, ok: false });
       else { setTarget(null); setMsg(null); }
+    } finally { setBusy(false); }
+  }
+
+  async function payClause() {
+    if (!target) return;
+    setBusy(true);
+    try {
+      const err = await signPlayer(target.id, true);
+      if (err) setMsg({ text: err, ok: false });
+      else { setTarget(null); setMsg(null); }
+    } finally { setBusy(false); }
+  }
+
+  async function doBuyOption(playerId: string) {
+    setBusy(true);
+    try {
+      const err = await buyLoanOption(playerId);
+      setMsg(err ? { text: err, ok: false } : { text: "Opción de compra ejercida: el jugador ya es tuyo.", ok: true });
     } finally { setBusy(false); }
   }
 
@@ -281,6 +299,34 @@ export default function MarketPage() {
       )}
 
       {/* ------------------------- OFERTAS ------------------------- */}
+      {tab === "ofertas" && market.loansIn.length > 0 && (
+        <div className="mb-4 space-y-2">
+          <p className="text-[11px] font-bold uppercase tracking-wider text-white/40">Cesiones recibidas</p>
+          {market.loansIn.map((d) => {
+            const p = players.find((x) => x.id === d.playerId);
+            return (
+              <Card key={d.playerId}>
+                <div className="flex flex-wrap items-center gap-3">
+                  {p && <Rating value={p.overall} size="lg" />}
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate font-semibold">{d.playerName}</p>
+                    <p className="text-xs text-white/45">Cedido por {d.fromClub} · vuelve el {formatGameDate(d.returnsAt)}</p>
+                  </div>
+                  {d.buyOption ? (
+                    <Button size="sm" onClick={() => doBuyOption(d.playerId)} disabled={busy || club.finances.balance < d.buyOption}>
+                      Comprar · {money(d.buyOption)}
+                    </Button>
+                  ) : (
+                    <span className="text-[11px] text-white/35">Sin opción de compra</span>
+                  )}
+                </div>
+              </Card>
+            );
+          })}
+          {msg && <p className={`text-xs ${msg.ok ? "text-turf-300" : "text-rose-300"}`}>{msg.text}</p>}
+        </div>
+      )}
+
       {tab === "ofertas" && (
         market.incomingOffers.length === 0 ? (
           <EmptyState icon={<Inbox />} title="No hay ofertas por tus jugadores"
@@ -357,7 +403,8 @@ export default function MarketPage() {
                       <td className="px-2 py-2 text-right tabular-nums">{money(p.value)}</td>
                       <td className="px-2 py-2 text-right text-[11px] text-white/45">
                         {formatGameDate(p.contract.expires)}<br />
-                        <span className="text-white/35">{money(p.contract.wage)}/sem</span>
+                        <span className="text-white/35">{money(p.contract.wage)}/sem</span><br />
+                        <span className="text-white/30">Cláusula {money(p.contract.releaseClause)}{p.contract.resalePct ? ` · ${p.contract.resalePct}% reventa` : ""}</span>
                       </td>
                       <td className="px-4 py-2">
                         <div className="flex justify-end gap-1.5">
@@ -494,6 +541,25 @@ export default function MarketPage() {
               </div>
             </div>
 
+            {target.kind === "transfer" && (
+              <div className="grid grid-cols-2 gap-1.5 text-center">
+                <div className="min-w-0 rounded-xl bg-white/5 p-2">
+                  <p className="text-[10px] uppercase text-white/35">Cláusula</p>
+                  <p className="truncate font-bold">{money(clausePriceOf(target))}</p>
+                </div>
+                <div className="min-w-0 rounded-xl bg-white/5 p-2">
+                  <p className="text-[10px] uppercase text-white/35">Reventa</p>
+                  <p className="font-bold">{target.resalePct ? `${target.resalePct}% al vendedor` : "Sin %"}</p>
+                </div>
+              </div>
+            )}
+            {target.kind === "loan" && (
+              <div className="rounded-xl bg-white/5 p-2 text-center">
+                <p className="text-[10px] uppercase text-white/35">Opción de compra al final de la cesión</p>
+                <p className="font-bold">{target.buyOption ? money(target.buyOption) : "Sin opción"}</p>
+              </div>
+            )}
+
             {target.kind !== "free" && (
               <div>
                 <div className="mb-1 flex justify-between text-xs">
@@ -545,6 +611,12 @@ export default function MarketPage() {
               )}
               <Button variant="outline" onClick={() => setTarget(null)}>Cerrar</Button>
             </div>
+            {target.kind === "transfer" && negotiation?.status !== "agreed" && (
+              <Button variant="outline" className="w-full" onClick={payClause}
+                      disabled={busy || club.finances.balance < clausePriceOf(target)}>
+                Pagar cláusula y fichar ya · {money(clausePriceOf(target))}
+              </Button>
+            )}
           </div>
         )}
       </Modal>

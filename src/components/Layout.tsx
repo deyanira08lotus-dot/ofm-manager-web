@@ -186,7 +186,7 @@ export function Layout({ children }: { children: ReactNode }) {
             <div className="min-w-0 flex-1">
               <p className="truncate text-sm font-semibold sm:text-base">{club?.name ?? "Fútbol Manager Online"}</p>
               <p className="truncate text-[11px] text-white/40">
-                {formatGameDate(now)} · Temporada {seasonIdOf(now)} · v4
+                {formatGameDate(now)} · Temporada {seasonIdOf(now)} · v5
               </p>
             </div>
             {club && (
@@ -208,7 +208,7 @@ export function Layout({ children }: { children: ReactNode }) {
             </button>
           </div>
           {club && (
-            <div className="flex items-center gap-2 overflow-x-auto border-t border-white/5 px-3 py-1.5 text-[11px] text-white/45 sm:hidden">
+            <div className="fm-scroll-x flex items-center gap-2 overflow-x-auto whitespace-nowrap border-t border-white/5 px-3 py-1.5 text-[11px] text-white/45 sm:hidden [&>*]:shrink-0">
               <Coins size={12} className="text-amber-300" />
               <span className="font-semibold text-white/70">{money(club.finances.balance)}</span>
               <span>·</span>

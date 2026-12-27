@@ -59,6 +59,9 @@ export interface Contract {
   wage: number;
   /** Cláusula de rescisión */
   releaseClause: number;
+  /** % de la próxima venta que se debe al club vendedor original */
+  resalePct?: number;
+  resaleClub?: string;
   /** Prima por gol/partido */
   bonusPerGoal: number;
   signedOn: string;

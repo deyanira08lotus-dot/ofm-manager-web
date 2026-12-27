@@ -33,7 +33,7 @@ import {
   type SponsorOffer,
 } from "@/game/economy";
 import {
-  acceptOffer as mkAcceptOffer, applyRenewal, completeSigning, createMarket, generateIncomingOffers,
+  acceptOffer as mkAcceptOffer, applyRenewal, completeSigning, createMarket, exerciseBuyOption, payReleaseClause, generateIncomingOffers,
   listPlayer as mkListPlayer, refreshMarket, rejectOffer as mkRejectOffer, submitBid,
   toggleLoanList as mkToggleLoan, unlistPlayer as mkUnlist,
   type BidInput, type BidResult, type MarketState,
@@ -133,7 +133,8 @@ interface GameState {
   /* FASE 4 */
   market: MarketState | null;
   bid(listingId: string, offer: BidInput): Promise<BidResult | null>;
-  signPlayer(listingId: string): Promise<string | null>;
+  signPlayer(listingId: string, viaClause?: boolean): Promise<string | null>;
+  buyLoanOption(playerId: string): Promise<string | null>;
   listForSale(playerId: string, price: number): Promise<void>;
   unlist(playerId: string): Promise<void>;
   toggleLoan(playerId: string): Promise<void>;
@@ -1251,9 +1252,22 @@ export function GameProvider({ children }: { children: ReactNode }) {
         return res;
       },
 
-      async signPlayer(listingId) {
+      async buyLoanOption(playerId) {
         if (!club || !market) return "Sin club";
-        const res = completeSigning(market, club, rawPlayers.length, listingId);
+        const res = exerciseBuyOption(market, club, rawPlayers, playerId);
+        if (res.error || !res.player) return res.error ?? "No se pudo ejercer la opción.";
+        setMarket(res.market);
+        setClub(res.club);
+        setRawPlayers((prev) => prev.map((p) => (p.id === playerId ? res.player! : p)));
+        await Promise.all([backend.savePlayer(res.player), backend.saveClub(res.club), backend.saveMarket(res.market)]);
+        return null;
+      },
+
+      async signPlayer(listingId, viaClause) {
+        if (!club || !market) return "Sin club";
+        const res = viaClause
+          ? payReleaseClause(market, club, rawPlayers.length, listingId)
+          : completeSigning(market, club, rawPlayers.length, listingId);
         if (res.error || !res.player) return res.error ?? "No se pudo completar el fichaje.";
         setMarket(res.market);
         setClub(res.club);

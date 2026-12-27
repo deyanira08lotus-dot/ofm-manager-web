@@ -2,12 +2,13 @@
  * src/pages/SquadPage.tsx — plantilla completa con filtros, orden y vistas responsive.
  */
 import { useMemo, useState } from "react";
-import { ArrowDownUp, Filter, Search } from "lucide-react";
+import { ArrowDownUp, BarChart3, Filter, Search } from "lucide-react";
 import { Badge, Bar, Card, Rating, Select } from "@/components/ui";
 import { useGame } from "@/state/GameContext";
 import { CLASS_STYLE, money, ratingColor } from "@/game/format";
 import { countryFlag } from "@/game/data/countries";
 import { PlayerAvatar } from "@/components/PlayerAvatar";
+import { PlayerStatsModal } from "@/components/PlayerStatsModal";
 import { GROUP_COLORS, POSITION_MAP } from "@/game/data/traits";
 import { navigate } from "@/lib/router";
 import type { Player } from "@/types";
@@ -27,6 +28,7 @@ const SORTS: { key: SortKey; label: string }[] = [
 
 export default function SquadPage() {
   const { players, club } = useGame();
+  const [statsOf, setStatsOf] = useState<Player | null>(null);
   const [q, setQ] = useState("");
   const [group, setGroup] = useState("ALL");
   const [sort, setSort] = useState<SortKey>("overall");
@@ -149,34 +151,41 @@ export default function SquadPage() {
       {/* Tarjetas móvil */}
       <div className="space-y-2.5 lg:hidden">
         {list.map((p) => (
-          <button key={p.id} onClick={() => navigate(`/jugador/${p.id}`)}
-                  className="flex w-full items-center gap-3 rounded-2xl border border-white/8 bg-ink-850/70 p-3 text-left active:scale-[0.99]">
-            <PlayerAvatar seed={p.seed} nationality={p.nationality} age={p.age} clubColors={club?.colors} size={46} className="rounded-xl shrink-0" />
-            <Rating value={p.overall} size="lg" />
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-2">
-                <span className="truncate font-semibold">{countryFlag(p.nationality)} {p.name}</span>
-                <span className={`rounded px-1 text-[9px] font-black ${CLASS_STYLE[p.potentialClass]}`}>{p.potentialClass}</span>
+          <div key={p.id} role="button" tabIndex={0} onClick={() => navigate(`/jugador/${p.id}`)}
+               className="w-full min-w-0 overflow-hidden rounded-2xl border border-white/8 bg-ink-850/70 p-3 text-left active:scale-[0.99]">
+            <div className="flex items-start gap-3">
+              <PlayerAvatar seed={p.seed} nationality={p.nationality} age={p.age} clubColors={club?.colors} size={46} className="rounded-xl shrink-0" />
+              <Rating value={p.overall} size="lg" />
+              <div className="min-w-0 flex-1">
+                <div className="flex items-start gap-1.5">
+                  <span className="min-w-0 flex-1 break-words text-[15px] font-semibold leading-tight">{countryFlag(p.nationality)} {p.name}</span>
+                  <span className={`mt-0.5 shrink-0 rounded px-1 text-[9px] font-black ${CLASS_STYLE[p.potentialClass]}`}>{p.potentialClass}</span>
+                </div>
+                <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-white/45">
+                  <Badge className={GROUP_COLORS[POSITION_MAP[p.position].group]}>{POSITION_MAP[p.position].short}</Badge>
+                  <span className="whitespace-nowrap">{p.age} años</span>
+                  <span className="min-w-0 break-words">{p.playStyle}</span>
+                </div>
               </div>
-              <div className="mt-0.5 flex items-center gap-2 text-[11px] text-white/45">
-                <Badge className={GROUP_COLORS[POSITION_MAP[p.position].group]}>{POSITION_MAP[p.position].short}</Badge>
-                <span>{p.age} años</span>
-                <span>·</span>
-                <span className="truncate">{p.playStyle}</span>
-              </div>
-              <div className="mt-1.5 grid grid-cols-3 gap-2">
-                <div><p className="text-[9px] uppercase text-white/25">Forma</p><Bar value={p.form} /></div>
-                <div><p className="text-[9px] uppercase text-white/25">Moral</p><Bar value={p.morale} /></div>
-                <div><p className="text-[9px] uppercase text-white/25">Físico</p><Bar value={p.fitness} /></div>
+              <button onClick={(e) => { e.stopPropagation(); setStatsOf(p); }}
+                      className="shrink-0 rounded-lg p-1.5 text-white/50 hover:bg-white/10 hover:text-white" title="Ver estadísticas">
+                <BarChart3 size={18} />
+              </button>
+            </div>
+            <div className="mt-2.5 grid grid-cols-4 gap-2">
+              <div className="min-w-0"><p className="text-[9px] uppercase text-white/25">Forma</p><Bar value={p.form} /></div>
+              <div className="min-w-0"><p className="text-[9px] uppercase text-white/25">Moral</p><Bar value={p.morale} /></div>
+              <div className="min-w-0"><p className="text-[9px] uppercase text-white/25">Físico</p><Bar value={p.fitness} /></div>
+              <div className="min-w-0 text-right">
+                <p className="truncate text-xs font-semibold tabular-nums">{money(p.value)}</p>
+                <p className="truncate text-[10px] text-white/35">{money(p.contract.wage)}/s</p>
               </div>
             </div>
-            <div className="text-right">
-              <p className="text-xs font-semibold tabular-nums">{money(p.value)}</p>
-              <p className="text-[10px] text-white/35">{money(p.contract.wage)}/s</p>
-            </div>
-          </button>
+          </div>
         ))}
       </div>
+
+      <PlayerStatsModal player={statsOf} onClose={() => setStatsOf(null)} />
 
       {list.length === 0 && (
         <div className="rounded-2xl border border-dashed border-white/10 py-12 text-center text-sm text-white/40">

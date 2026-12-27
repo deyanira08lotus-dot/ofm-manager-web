@@ -42,8 +42,9 @@ const CLEAN_POOLS: Record<G, number[]> = {
   X: FACE_GROUPS.X.filter((n) => CLEAN.has(n)),
   L: [],
 };
-// Latinos sin barba: no hay suficientes, se usan los europeos/mediterráneos
-CLEAN_POOLS.L = CLEAN_POOLS.E;
+// Latinos sin barba: hay pocos, se repiten en el sorteo (peso x6) y se completan con europeos/mediterráneos
+const LATINO_CLEAN = FACE_GROUPS.L.filter((n) => CLEAN.has(n));
+CLEAN_POOLS.L = [...LATINO_CLEAN, ...LATINO_CLEAN, ...LATINO_CLEAN, ...LATINO_CLEAN, ...LATINO_CLEAN, ...LATINO_CLEAN, ...CLEAN_POOLS.E];
 
 function pickGroup(nationality: string, h: number): G {
   const mix = MIX[nationality] ?? DEFAULT_MIX;

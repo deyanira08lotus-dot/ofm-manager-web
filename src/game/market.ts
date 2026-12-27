@@ -35,6 +35,10 @@ export interface Listing {
   contractYears: number;
   /** Interés del jugador en tu proyecto (0-100) */
   interest: number;
+  /** Cesiones: precio al que se puede ejercer la opción de compra */
+  buyOption?: number;
+  /** Traspasos: % de reventa que se queda el club vendedor */
+  resalePct?: number;
   expiresAt: string;
 }
 
@@ -77,6 +81,8 @@ export interface LoanDeal {
   fromClub: string;
   wageShare: number;
   returnsAt: string;
+  /** Precio de la opción de compra (0 / ausente = sin opción) */
+  buyOption?: number;
 }
 
 export interface MarketState {
@@ -189,6 +195,8 @@ export function generateListings(params: {
       wageDemand: wageDemandFor(player, rng),
       contractYears: rng.int(2, 5),
       interest,
+      buyOption: kind === "loan" ? Math.round((player.value * rng.float(1.0, 1.6)) / 5000) * 5000 : undefined,
+      resalePct: kind === "transfer" && rng.chance(0.3) ? rng.pick([10, 15, 20]) : undefined,
       expiresAt: addDays(now, MARKET_PERIOD_DAYS).toISOString(),
     });
   }
@@ -348,6 +356,35 @@ export interface SignResult {
   record?: TransferRecord;
 }
 
+/** Precio para pagar la cláusula y cerrar el fichaje al instante (solo traspasos) */
+export function clausePriceOf(listing: Listing): number {
+  return Math.round(Math.max(listing.player.contract.releaseClause, listing.askingPrice * 1.15) / 5000) * 5000;
+}
+
+/** Paga la cláusula: sin negociar, el jugador acepta y firma con la ficha que exige */
+export function payReleaseClause(
+  market: MarketState,
+  club: Club,
+  squadSize: number,
+  listingId: string
+): SignResult {
+  const listing = market.listings.find((l) => l.id === listingId);
+  if (!listing) return { market, club, player: null, error: "El jugador ya no está disponible." };
+  if (listing.kind !== "transfer") return { market, club, player: null, error: "Solo se puede pagar cláusula en traspasos." };
+  const price = clausePriceOf(listing);
+  const forced: MarketState = {
+    ...market,
+    negotiations: {
+      ...market.negotiations,
+      [listingId]: {
+        listingId, playerId: listing.player.id, rounds: 1, lastBid: price, lastWage: listing.wageDemand,
+        counterPrice: null, status: "agreed", message: "Cláusula pagada.", updatedAt: Date.now(),
+      },
+    },
+  };
+  return completeSigning(forced, club, squadSize, listingId);
+}
+
 /** Cierra la operación tras un acuerdo (compra, cesión o agente libre) */
 export function completeSigning(
   market: MarketState,
@@ -383,6 +420,8 @@ export function completeSigning(
       expires: addYears(now, listing.contractYears).toISOString(),
       signedOn: now.toISOString(),
       releaseClause: Math.round(Math.max(fee, listing.player.value) * 2.4),
+      resalePct: listing.kind === "transfer" ? listing.resalePct : undefined,
+      resaleClub: listing.kind === "transfer" && listing.resalePct ? listing.sellerName : undefined,
     },
     morale: Math.min(99, listing.player.morale + 8),
     history: [
@@ -427,7 +466,7 @@ export function completeSigning(
     negotiations: { ...market.negotiations, [listingId]: { ...negotiation, status: "completed" } },
     loansIn:
       listing.kind === "loan"
-        ? [...market.loansIn, { playerId: player.id, playerName: player.name, fromClub: listing.sellerName, wageShare: 60, returnsAt: addYears(now, 1).toISOString() }]
+        ? [...market.loansIn, { playerId: player.id, playerName: player.name, fromClub: listing.sellerName, wageShare: 60, returnsAt: addYears(now, 1).toISOString(), buyOption: listing.buyOption }]
         : market.loansIn,
     history: [record, ...market.history].slice(0, 60),
     updatedAt: Date.now(),
@@ -547,8 +586,13 @@ export function acceptOffer(
   };
 
   const nextClub: Club = JSON.parse(JSON.stringify(club));
-  nextClub.finances.balance += offer.amount;
-  nextClub.finances.transferBudget += Math.round(offer.amount * 0.7);
+  // % de reventa: parte de la venta se debe al club que nos lo vendió
+  const resaleShare =
+    offer.kind === "transfer" && player.contract.resalePct
+      ? Math.round((offer.amount * player.contract.resalePct) / 100)
+      : 0;
+  nextClub.finances.balance += offer.amount - resaleShare;
+  nextClub.finances.transferBudget += Math.round((offer.amount - resaleShare) * 0.7);
   if (offer.kind === "transfer") nextClub.squadSize = Math.max(0, nextClub.squadSize - 1);
   nextClub.finances.ledger = [
     {
@@ -557,6 +601,9 @@ export function acceptOffer(
       amount: offer.amount,
       type: "in" as const,
     },
+    ...(resaleShare > 0
+      ? [{ date: now.toISOString(), concept: `Reventa (${player.contract.resalePct}%) a ${player.contract.resaleClub ?? "club anterior"}`, amount: resaleShare, type: "out" as const }]
+      : []),
     ...nextClub.finances.ledger,
   ].slice(0, 40);
   // La afición se resiente si vendes a un favorito
@@ -578,6 +625,46 @@ export function acceptOffer(
     soldPlayerId: offer.kind === "transfer" ? player.id : null,
     record,
   };
+}
+
+export interface OptionResult {
+  market: MarketState;
+  club: Club;
+  player: Player | null;
+  error?: string;
+}
+
+/** Ejerce la opción de compra de un jugador cedido que tienes en tu plantilla */
+export function exerciseBuyOption(market: MarketState, club: Club, players: Player[], playerId: string): OptionResult {
+  const deal = market.loansIn.find((d) => d.playerId === playerId);
+  const p = players.find((x) => x.id === playerId);
+  if (!deal || !p) return { market, club, player: null, error: "No hay cesión activa para ese jugador." };
+  if (!deal.buyOption) return { market, club, player: null, error: "Esta cesión no tiene opción de compra." };
+  if (club.finances.balance < deal.buyOption) return { market, club, player: null, error: "Saldo insuficiente para ejercer la opción." };
+  const now = gameNow();
+  const player: Player = {
+    ...p,
+    origin: "transfer",
+    contract: { ...p.contract, expires: addYears(now, 4).toISOString(), signedOn: now.toISOString(), releaseClause: Math.round(Math.max(deal.buyOption, p.value) * 2.4) },
+    morale: Math.min(99, p.morale + 6),
+    history: [...p.history, { date: now.toISOString(), type: "transfer", text: `El ${club.name} ejerce la opción de compra por ${deal.buyOption.toLocaleString("es-ES")} €.` }],
+  };
+  const record: TransferRecord = { id: uid("tr"), date: now.toISOString(), type: "compra", playerName: p.name, otherClub: deal.fromClub, amount: deal.buyOption };
+  const nextClub: Club = JSON.parse(JSON.stringify(club));
+  nextClub.finances.balance -= deal.buyOption;
+  nextClub.finances.transferBudget = Math.max(0, nextClub.finances.transferBudget - deal.buyOption);
+  nextClub.finances.ledger = [
+    { date: now.toISOString(), concept: `Opción de compra: ${p.name}`, amount: deal.buyOption, type: "out" as const },
+    ...nextClub.finances.ledger,
+  ].slice(0, 40);
+  nextClub.updatedAt = Date.now();
+  const nextMarket: MarketState = {
+    ...market,
+    loansIn: market.loansIn.filter((d) => d.playerId !== playerId),
+    history: [record, ...market.history].slice(0, 60),
+    updatedAt: Date.now(),
+  };
+  return { market: nextMarket, club: nextClub, player };
 }
 
 export function rejectOffer(market: MarketState, offerId: string): MarketState {
