@@ -5,7 +5,7 @@
  */
 import type { Club, Player, Tactics } from "@/types";
 import { FORMATIONS } from "./data/traits";
-import type { AbsentPlan } from "@/types";
+import type { AbsentPlan, TacticRule } from "@/types";
 export type { AbsentPlan } from "@/types";
 
 export const DEFAULT_ABSENT_PLAN: AbsentPlan = { mentality: "club", autoRotate: true };
@@ -57,3 +57,16 @@ export function applyAbsentPlan(club: Club, players: Player[]): Club {
   }
   return { ...club, tactics };
 }
+
+/** Cambios tácticos de cada plan (iguales a los botones del banquillo) */
+export const PRESET_PATCH: Record<TacticRule["preset"], { label: string; patch: Partial<Tactics> }> = {
+  atacar: { label: "🔥 Atacar", patch: { mentality: "Muy ofensiva", pressing: 80, tempo: 75, width: 65 } },
+  normal: { label: "⚖️ Normal", patch: { mentality: "Equilibrada", pressing: 50, tempo: 50, width: 50 } },
+  cerrar: { label: "🛡️ Cerrar", patch: { mentality: "Muy defensiva", pressing: 30, tempo: 30, width: 40 } },
+};
+
+export const RULE_COND_LABEL: Record<TacticRule["cond"], string> = {
+  perdiendo: "voy perdiendo", empatando: "estoy empatando", ganando: "voy ganando",
+};
+
+export const RULES_MAX = 4;

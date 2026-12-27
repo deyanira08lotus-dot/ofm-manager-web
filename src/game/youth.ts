@@ -22,6 +22,7 @@ import { POSITIONS } from "./data/traits";
 import { Rng, uid } from "./rng";
 import { generatePlayer } from "./players";
 import { addDays, gameNow } from "./time";
+import { developLoanedPlayer } from "./market";
 
 /* ------------------------------------------------------------------ */
 /* Periodos                                                            */
@@ -81,6 +82,8 @@ export interface AcademyState {
   /** IDs ya promocionados en este periodo (máx. 2 por promoción) */
   promoted: string[];
   graduatesTotal: number;
+  /** Cantera por etapas: juveniles que se forman antes de subir al primer equipo */
+  pipeline?: PipelineEntry[];
   updatedAt: number;
 }
 
@@ -201,9 +204,10 @@ export function createAcademy(club: Club): AcademyState {
 /** Renueva la promoción si ha cambiado el mes de juego */
 export function refreshAcademy(state: AcademyState, club: Club): AcademyState {
   const period = academyPeriod();
-  if (state.periodIndex === period) return state;
+  const grown = tickPipeline(state, period);
+  if (state.periodIndex === period) return grown;
   return {
-    ...state,
+    ...grown,
     periodIndex: period,
     candidates: generateAcademyIntake({ club, prefs: state.prefs, period }),
     promoted: [],
@@ -639,3 +643,92 @@ export function academyUpkeep(level: number): number {
 }
 
 export { addDays };
+
+/* ------------------------------------------------------------------ */
+/* CANTERA POR ETAPAS                                                  */
+/* ------------------------------------------------------------------ */
+
+export type YouthStage = "sub17" | "sub20" | "reserva";
+
+export const STAGES: { key: YouthStage; label: string }[] = [
+  { key: "sub17", label: "Sub-17" },
+  { key: "sub20", label: "Sub-20" },
+  { key: "reserva", label: "Reserva" },
+];
+
+export const PIPELINE_MAX = 6;
+
+export interface PipelineEntry {
+  id: string;
+  player: Player;
+  stage: YouthStage;
+  /** Periodos (30 días de juego) completados en total */
+  periods: number;
+  /** Último periodo ya procesado */
+  lastPeriod: number;
+  /** Puntos de nivel ganados en la cantera */
+  gain: number;
+  enrolledAt: string;
+}
+
+/** Inscribe a un candidato en la cantera por etapas (no gasta cupo de promoción) */
+export function enrollCandidate(academy: AcademyState, candidateId: string): { academy: AcademyState; error?: string } {
+  const c = academy.candidates.find((x) => x.id === candidateId);
+  if (!c) return { academy, error: "Ese canterano ya no está disponible." };
+  const list = academy.pipeline ?? [];
+  if (list.length >= PIPELINE_MAX) return { academy, error: `La cantera está llena (máximo ${PIPELINE_MAX}).` };
+  const entry: PipelineEntry = {
+    id: uid("pipe"), player: c.player, stage: "sub17", periods: 0, lastPeriod: academyPeriod(), gain: 0, enrolledAt: gameNow().toISOString(),
+  };
+  return {
+    academy: { ...academy, candidates: academy.candidates.filter((x) => x.id !== candidateId), pipeline: [...list, entry], updatedAt: Date.now() },
+  };
+}
+
+/** Cada periodo completado, los juveniles mejoran y pasan de etapa (Sub-17 → Sub-20 → Reserva) */
+export function tickPipeline(state: AcademyState, period: number = academyPeriod()): AcademyState {
+  const list = state.pipeline;
+  if (!list?.length) return state;
+  let changed = false;
+  const next = list.map((e) => {
+    if (e.lastPeriod >= period) return e;
+    let cur: PipelineEntry = e;
+    const steps = Math.min(6, period - e.lastPeriod);
+    for (let i = 1; i <= steps; i++) {
+      const dev = developLoanedPlayer(cur.player, `pipe:${cur.id}:${e.lastPeriod + i}`);
+      const periods = cur.periods + 1;
+      const stage: YouthStage = periods >= 2 ? "reserva" : periods >= 1 ? "sub20" : "sub17";
+      cur = { ...cur, player: dev.player, periods, stage, gain: Math.round((cur.gain + dev.gain) * 10) / 10 };
+    }
+    changed = true;
+    return { ...cur, lastPeriod: period };
+  });
+  return changed ? { ...state, pipeline: next, updatedAt: Date.now() } : state;
+}
+
+/** Sube a un juvenil de la cantera por etapas al primer equipo (solo desde Reserva) */
+export function promotePipeline(academy: AcademyState, club: Club, squadSize: number, entryId: string, maxSquad: number): PromoteResult {
+  const entry = academy.pipeline?.find((e) => e.id === entryId);
+  if (!entry) return { academy, club, player: null, error: "Ese juvenil ya no está en la cantera." };
+  if (entry.stage !== "reserva") return { academy, club, player: null, error: "Todavía no llegó a Reserva." };
+  if (squadSize >= maxSquad) return { academy, club, player: null, error: `Plantilla llena (máximo ${maxSquad}).` };
+  const now = gameNow();
+  const cost = Math.round(entry.player.value * 0.03 / 1000) * 1000;
+  if (club.finances.balance < cost) return { academy, club, player: null, error: "No hay saldo para el contrato profesional." };
+  const player: Player = {
+    ...entry.player, clubId: club.id, ownerUid: club.ownerUid, status: "active",
+    morale: Math.min(99, entry.player.morale + 15),
+    history: [...entry.player.history, { date: now.toISOString(), type: "academy", text: `Se formó en la cantera del ${club.name} (Sub-17 → Sub-20 → Reserva) y sube al primer equipo.` }],
+  };
+  const nextClub: Club = JSON.parse(JSON.stringify(club));
+  nextClub.finances.balance -= cost;
+  nextClub.squadSize = squadSize + 1;
+  if (cost > 0) {
+    nextClub.finances.ledger = [{ date: now.toISOString(), concept: `Contrato profesional: ${player.name}`, amount: cost, type: "out" as const }, ...nextClub.finances.ledger].slice(0, 40);
+  }
+  nextClub.updatedAt = Date.now();
+  return {
+    academy: { ...academy, pipeline: (academy.pipeline ?? []).filter((e) => e.id !== entryId), graduatesTotal: academy.graduatesTotal + 1, updatedAt: Date.now() },
+    club: nextClub, player,
+  };
+}

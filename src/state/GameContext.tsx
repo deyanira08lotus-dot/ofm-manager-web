@@ -8,7 +8,7 @@ import {
   createContext, useCallback, useContext, useEffect, useMemo, useRef, useState,
   type ReactNode,
 } from "react";
-import type { AbsentPlan, Club, NewsItem, Player, StaffMember, Tactics, UserProfile } from "@/types";
+import type { AbsentPlan, TacticRule, Club, NewsItem, Player, StaffMember, Tactics, UserProfile } from "@/types";
 import { backend, type AuthUser, type RankingRow } from "@/services/backend";
 import type { CreateClubInput } from "@/game/club";
 import {
@@ -40,7 +40,7 @@ import {
   type BidInput, type BidResult, type MarketState,
 } from "@/game/market";
 import {
-  createAcademy, makeDraftPick, promoteCandidate,
+  createAcademy, makeDraftPick, promoteCandidate, enrollCandidate, promotePipeline,
   refreshAcademy, setAcademyPrefs as ytSetPrefs, undoDraftPick,
   type AcademyPrefs, type AcademyState, type DraftState,
 } from "@/game/youth";
@@ -97,7 +97,7 @@ import { SQUAD_MAX } from "@/game/market";
 import { uid } from "@/game/rng";
 import { gameNow } from "@/game/time";
 import type { Fixture } from "@/game/league";
-import { applyAbsentPlan } from "@/game/absent";
+import { applyAbsentPlan, PRESET_PATCH } from "@/game/absent";
 import { claimWelcomeStep } from "@/game/welcome";
 import { positionsBefore, roundResults, roundScorers } from "@/game/roundReport";
 import { coachNameOf, coachQuote } from "@/game/rivals";
@@ -128,6 +128,7 @@ interface GameState {
   refresh(): Promise<void>;
   saveTactics(t: Tactics): Promise<void>;
   saveAbsentPlan(plan: AbsentPlan): Promise<void>;
+  saveTacticRules(rules: TacticRule[]): Promise<void>;
   claimWelcome(id: string): Promise<{ error: string | null; reward: number }>;
   dismissWelcome(): Promise<void>;
   saveTraining(t: Club["training"]): Promise<void>;
@@ -162,6 +163,8 @@ interface GameState {
   draft: DraftState | null;
   setAcademyPrefs(prefs: AcademyPrefs): Promise<void>;
   promoteYouth(candidateId: string): Promise<string | null>;
+  enrollYouth(candidateId: string): Promise<string | null>;
+  promotePipelineYouth(entryId: string): Promise<string | null>;
   pickProspect(prospectId: string): Promise<string | null>;
   unpickProspect(prospectId: string): Promise<void>;
   finishDraft(): Promise<{ signed: number; lost: string[] } | null>;
@@ -341,6 +344,11 @@ function buildWorldLiveMatch(world: WorldLeague, club: Club, players: Player[], 
     homeSupport: isHome ? Math.min(95, 30 + club.reputation * 0.55) : Math.min(95, 28 + rival.rating * 0.6),
   });
   lm.kickoffAt = kick;
+  const userSide = isHome ? "home" as const : "away" as const;
+  lm.rules = (club.rules ?? []).map((r) => ({
+    id: r.id, side: userSide, cond: r.cond, minute: r.minute,
+    patch: PRESET_PATCH[r.preset].patch, label: PRESET_PATCH[r.preset].label,
+  }));
   return lm;
 }
 
@@ -1149,6 +1157,12 @@ export function GameProvider({ children }: { children: ReactNode }) {
         setClub(next);
         await backend.saveClub(next).catch(() => {});
       },
+      async saveTacticRules(rules) {
+        if (!club) return;
+        const next = { ...club, rules };
+        setClub(next);
+        await backend.saveClub(next);
+      },
       async saveAbsentPlan(plan) {
         if (!club) return;
         const next = { ...club, absentPlan: plan };
@@ -1552,6 +1566,34 @@ export function GameProvider({ children }: { children: ReactNode }) {
           id: uid("news"), clubId: club.id, date: gameNow().toISOString(), category: "academia",
           title: `${res.player.name} sube al primer equipo`,
           body: `El canterano de ${res.player.age} años (${res.player.position}) firma su primer contrato profesional. Nivel actual ${res.player.overall}, potencial estimado clase ${res.player.potentialClass}.`,
+          read: false, important: true,
+        };
+        setNews((prev) => [item, ...prev]);
+        backend.addNews(club.id, item).catch(() => {});
+        return null;
+      },
+
+      async enrollYouth(candidateId) {
+        if (!academy) return "Sin academia";
+        const res = enrollCandidate(academy, candidateId);
+        if (res.error) return res.error;
+        setAcademy(res.academy);
+        await backend.saveAcademy(res.academy).catch(() => {});
+        return null;
+      },
+
+      async promotePipelineYouth(entryId) {
+        if (!club || !academy) return "Sin club";
+        const res = promotePipeline(academy, club, rawPlayers.length, entryId, SQUAD_MAX);
+        if (res.error || !res.player) return res.error ?? "No se pudo subir.";
+        setAcademy(res.academy);
+        setClub(res.club);
+        setRawPlayers((prev) => [...prev, res.player!].sort((a, b) => b.overall - a.overall));
+        await Promise.all([backend.addPlayer(res.player), backend.saveClub(res.club), backend.saveAcademy(res.academy)]);
+        const item: NewsItem = {
+          id: uid("news"), clubId: club.id, date: gameNow().toISOString(), category: "academia",
+          title: `${res.player.name} sube desde la cantera`,
+          body: `Tras pasar por Sub-17, Sub-20 y Reserva, el juvenil (${res.player.age} años, ${res.player.position}) debuta con el primer equipo. Nivel ${res.player.overall}.`,
           read: false, important: true,
         };
         setNews((prev) => [item, ...prev]);

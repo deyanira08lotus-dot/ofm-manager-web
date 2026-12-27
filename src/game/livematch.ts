@@ -110,6 +110,8 @@ export interface LiveMatchState {
   shootout?: Shootout;
   /** Partido oficial con horario: instante real (ms) del pitazo inicial */
   kickoffAt?: number;
+  /** Reglas tácticas programadas por el manager (se activan solas) */
+  rules?: { id: string; side: Side; cond: "perdiendo" | "empatando" | "ganando"; minute: number; patch: Partial<Tactics>; label: string; fired?: boolean }[];
   /** Clima del partido */
   weather?: WeatherKind;
   /** Apoyo base de la hinchada local (0-100) */
@@ -139,6 +141,8 @@ export interface LivePlay {
   assisterId?: string;
   keeperId?: string;
 }
+
+const RULE_TXT = { perdiendo: "va perdiendo", empatando: "el partido sigue empatado", ganando: "va ganando" } as const;
 
 export const MAX_SUBS = 5;
 export const MAX_ADJUSTMENTS = 10;
@@ -369,6 +373,23 @@ export function advanceLive(state: LiveMatchState, toMinute: number): AdvanceRes
   while (next.minute < target) {
     next.minute += 1;
     const minute = next.minute;
+    // Reglas tácticas programadas: se aplican una vez al cumplirse la condición
+    if (next.rules?.length && minute < 90) {
+      for (const r of next.rules) {
+        if (r.fired || minute < r.minute) continue;
+        const diff = next.goals[r.side] - next.goals[r.side === "home" ? "away" : "home"];
+        const ok = r.cond === "perdiendo" ? diff < 0 : r.cond === "ganando" ? diff > 0 : diff === 0;
+        if (!ok) continue;
+        r.fired = true;
+        next.teams[r.side] = { ...next.teams[r.side], tactics: { ...next.teams[r.side].tactics, ...r.patch } };
+        next.events.push({
+          minute, type: "info", side: r.side,
+          text: `Instrucción programada (${r.label}): el técnico cambia el plan porque ${RULE_TXT[r.cond]}.`,
+          score: [next.goals.home, next.goals.away],
+        });
+        newEvents.push(next.events[next.events.length - 1]);
+      }
+    }
     next.rngCursor += 1;
     const rng = new Rng(`${next.seed}:m${minute}:${next.rngCursor}:${next.adjustments}:${next.subsUsed.home}${next.subsUsed.away}`);
     const power = currentPowers(next);

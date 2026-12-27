@@ -217,6 +217,15 @@ export interface Tactics {
   freeKickTakerId?: string | null;
 }
 
+/** Regla táctica programada: "si voy perdiendo al minuto 70, atacar" */
+export interface TacticRule {
+  id: string;
+  cond: "perdiendo" | "empatando" | "ganando";
+  /** Desde este minuto la regla puede activarse */
+  minute: number;
+  preset: "atacar" | "normal" | "cerrar";
+}
+
 /** Plan para partidos oficiales que se juegan sin que el manager esté conectado */
 export interface AbsentPlan {
   /** "club" = la mentalidad que ya tienes guardada */
@@ -227,6 +236,8 @@ export interface AbsentPlan {
 
 export interface Club {
   absentPlan?: AbsentPlan;
+  /** Reglas tácticas que se aplican solas durante los partidos */
+  rules?: TacticRule[];
   /** Misiones de bienvenida: premios ya cobrados y si se ocultó la tarjeta */
   welcome?: { claimed: string[]; dismissed?: boolean };
   id: string;

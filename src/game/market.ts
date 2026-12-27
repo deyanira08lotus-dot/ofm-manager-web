@@ -895,3 +895,37 @@ export const ALL_PERSONALITIES = PERSONALITIES.map((p) => p.name);
 export function suggestedPrice(p: Player): number {
   return Math.round(marketValue(p.overall, p.potential, p.age, p.reputation) * 1.12 / 5000) * 5000;
 }
+
+/* ------------------------------------------------------------------ */
+/* Seguimiento de cesiones                                             */
+/* ------------------------------------------------------------------ */
+
+export interface LoanProgress {
+  /** 0-1 del tiempo de cesión transcurrido */
+  frac: number;
+  apps: number;
+  goals: number;
+  assists: number;
+  avgRating: number;
+  /** Mejora de nivel esperada al volver */
+  expectedGain: number;
+  daysLeft: number;
+}
+
+/** Estimación determinista del rendimiento de un cedido (no hay partidos reales de otros clubes) */
+export function loanProgress(deal: LoanOutDeal, now: Date = gameNow()): LoanProgress {
+  const total = 180;
+  const left = Math.max(0, (Date.parse(deal.returnsAt) - now.getTime()) / 86400000);
+  const frac = Math.min(1, Math.max(0, 1 - left / total));
+  const p = deal.player;
+  const rng = new Rng(`loanProg:${p.id}:${deal.returnsAt}`);
+  const fullApps = 28 + rng.int(0, 6);
+  const quality = Math.min(1, 0.55 + (p.overall - 50) / 90);
+  const apps = Math.round(fullApps * frac * quality);
+  const grp = p.position === "GK" ? 0 : ["CB", "LB", "RB"].includes(p.position) ? 0.04 : ["DM", "CM", "LM", "RM", "AM"].includes(p.position) ? 0.12 : 0.38;
+  const goals = Math.round(apps * grp * rng.float(0.7, 1.3));
+  const assists = Math.round(apps * (grp > 0.3 ? 0.18 : grp > 0.1 ? 0.22 : 0.08) * rng.float(0.7, 1.3));
+  const avgRating = Math.round((5.9 + quality * 1.1 + rng.float(-0.2, 0.3)) * 10) / 10;
+  const expectedGain = p.age <= 23 ? 4.5 : p.age <= 28 ? 3 : 1;
+  return { frac, apps, goals, assists, avgRating, expectedGain: Math.min(expectedGain, Math.max(0, p.potential - p.overall)), daysLeft: Math.round(left) };
+}

@@ -48,6 +48,7 @@ const NAV: NavItem[] = [
   { to: "/club", label: "Club", icon: <ShieldHalf size={18} /> },
   { to: "/finanzas", label: "Economía", icon: <Coins size={18} /> },
   { to: "/noticias", label: "Noticias", icon: <Newspaper size={18} /> },
+  { to: "/prensa", label: "El Diario (prensa)", icon: <Newspaper size={18} /> },
   { to: "/fama", label: "Fama y legado", icon: <Star size={18} /> },
   { to: "/vitrina", label: "Vitrina de trofeos", icon: <Trophy size={18} /> },
   { to: "/rankings", label: "Rankings", icon: <Trophy size={18} /> },
@@ -227,7 +228,7 @@ export function Layout({ children }: { children: ReactNode }) {
             <div className="min-w-0 flex-1">
               <p className="truncate text-sm font-semibold sm:text-base">{club?.name ?? "Fútbol Manager Online"}</p>
               <p className="truncate text-[11px] text-white/40">
-                {formatGameDate(now)} · Temporada {seasonIdOf(now)} · v17
+                {formatGameDate(now)} · Temporada {seasonIdOf(now)} · v18
               </p>
             </div>
             {club && (

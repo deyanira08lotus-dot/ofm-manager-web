@@ -12,6 +12,7 @@ import { PlayerStatsModal } from "@/components/PlayerStatsModal";
 import { GROUP_COLORS, POSITION_MAP } from "@/game/data/traits";
 import { navigate } from "@/lib/router";
 import { gameNow } from "@/game/time";
+import { loanProgress } from "@/game/market";
 import type { Player } from "@/types";
 
 type SortKey = "overall" | "potential" | "age" | "value" | "wage" | "form" | "morale" | "name";
@@ -28,7 +29,7 @@ const SORTS: { key: SortKey; label: string }[] = [
 ];
 
 export default function SquadPage() {
-  const { players, club } = useGame();
+  const { players, club, market } = useGame();
   const [statsOf, setStatsOf] = useState<Player | null>(null);
   const [q, setQ] = useState("");
   const [group, setGroup] = useState("ALL");
@@ -87,6 +88,28 @@ export default function SquadPage() {
                 😮‍💨 Cansados (&lt;60% de energía): {tired.slice(0, 6).map((p) => `${p.name.split(" ").slice(-1)[0]} ${Math.round(p.fitness)}%`).join(" · ")}
               </p>
             )}
+          </div>
+        </Card>
+      )}
+      {(market?.loansOut?.length ?? 0) > 0 && (
+        <Card title={`🌍 Cedidos · ${market!.loansOut!.length}`} subtitle="Cómo les va a los jugadores que prestaste (estimación)">
+          <div className="space-y-2">
+            {market!.loansOut!.map((d) => {
+              const lp = loanProgress(d);
+              return (
+                <div key={d.player.id} className="rounded-xl border border-white/10 bg-white/4 p-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-bold">{d.player.name}</p>
+                      <p className="text-[11px] text-white/45">en {d.toClub} · vuelve en {Math.round(lp.daysLeft / 3)} días reales</p>
+                    </div>
+                    <span className="shrink-0 rounded-lg bg-amber-500/15 px-2 py-1 text-xs font-black text-amber-600">{lp.avgRating.toFixed(1)}</span>
+                  </div>
+                  <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-white/8"><div className="h-full bg-turf-500" style={{ width: `${Math.round(lp.frac * 100)}%` }} /></div>
+                  <p className="mt-1.5 text-[11px] text-white/55">{lp.apps} partidos · {lp.goals} goles · {lp.assists} asist. · mejora esperada al volver: <b className="text-turf-300">+{lp.expectedGain.toFixed(1)}</b></p>
+                </div>
+              );
+            })}
           </div>
         </Card>
       )}

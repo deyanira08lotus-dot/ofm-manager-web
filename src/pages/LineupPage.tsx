@@ -4,13 +4,16 @@
 import { useMemo, useState } from "react";
 import { ArrowLeftRight, BarChart3, Check, Save, Shield, Sparkles, Users, Wand2 } from "lucide-react";
 import { Badge, Button, Card, Modal, Rating, Select } from "@/components/ui";
-import { WANT, ABSENT_LABEL, DEFAULT_ABSENT_PLAN } from "@/game/absent";
+import { WANT, ABSENT_LABEL, DEFAULT_ABSENT_PLAN, PRESET_PATCH, RULE_COND_LABEL, RULES_MAX } from "@/game/absent";
 import { useGame } from "@/state/GameContext";
+import { LINEUP_MODES, quickLineup, recommendMode, type LineupMode } from "@/game/autolineup";
+import { rivalStyleOf } from "@/game/rivals";
+import { nextWorldFixture, worldMember } from "@/game/multiplayer";
 import { FORMATIONS, GROUP_COLORS, POSITION_MAP } from "@/game/data/traits";
 import { captainEffect, resolveLineup, teamChemistry, teamPower } from "@/game/match";
 import { countryFlag } from "@/game/data/countries";
 import { moraleLabel } from "@/game/format";
-import type { Player, Tactics } from "@/types";
+import type { Player, TacticRule, Tactics } from "@/types";
 
 /** Coordenadas (x%, y%) de cada hueco sobre el campo */
 const SLOT_POS: Record<string, Record<string, [number, number]>> = {
@@ -23,7 +26,7 @@ const SLOT_POS: Record<string, Record<string, [number, number]>> = {
 
 
 export default function LineupPage() {
-  const { club, players, staff, saveTactics, saveAbsentPlan } = useGame();
+  const { club, players, staff, saveTactics, saveAbsentPlan, saveTacticRules, world } = useGame();
   const [draft, setDraft] = useState<Tactics | null>(club ? { ...club.tactics } : null);
   const [picking, setPicking] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
@@ -175,6 +178,29 @@ export default function LineupPage() {
           <Button onClick={save}>{saved ? <Check size={15} /> : <Save size={15} />} {saved ? "Guardado" : "Guardar"}</Button>
         </div>
       </header>
+
+      <Card title="Alineación con un toque" subtitle="Arma el once al instante; luego puedes ajustarlo y tocar Guardar">
+        {(() => {
+          const fx = world && club ? nextWorldFixture(world, club.id) : null;
+          const rv = fx && club ? worldMember(world!, fx.homeId === club.id ? fx.awayId : fx.homeId) : null;
+          const rec: LineupMode | null = rv ? recommendMode(rivalStyleOf(rv.id).key) : null;
+          return (
+            <div className="space-y-2">
+              <div className="grid grid-cols-3 gap-2">
+                {(Object.keys(LINEUP_MODES) as LineupMode[]).map((m) => (
+                  <button key={m} onClick={() => { set(quickLineup(players, tactics, m)); setSaved(false); }}
+                          className={`rounded-xl border px-1.5 py-2 text-center text-xs font-bold transition hover:bg-white/10 ${rec === m ? "border-turf-500/50 bg-turf-500/10" : "border-white/10 bg-white/5"}`}>
+                    <span className="block text-lg">{LINEUP_MODES[m].icon}</span>
+                    {LINEUP_MODES[m].label}
+                    {rec === m && <span className="mt-0.5 block text-[9px] font-semibold text-turf-300">Recomendado vs {rv?.shortName}</span>}
+                  </button>
+                ))}
+              </div>
+              <p className="text-[11px] text-white/40">{rec && rv ? `${rv.name} juega "${rivalStyleOf(rv.id).label}". ` : ""}Se excluye a los lesionados y se prioriza a los que están en mejor forma y físico.</p>
+            </div>
+          );
+        })()}
+      </Card>
 
       {risky.length > 0 && (
         <div className="space-y-2 rounded-2xl border border-amber-500/30 bg-amber-500/10 p-3">
@@ -499,6 +525,40 @@ export default function LineupPage() {
           <Button variant="outline" onClick={() => setStarterSwapTarget(null)}>Cancelar</Button>
         </div>
       </Modal>
+
+      <Card title="Instrucciones por situación" subtitle="Reglas que el técnico aplica solas en los partidos de liga, estés o no conectado">
+        {(() => {
+          const rules = club?.rules ?? [];
+          const add = () => {
+            if (rules.length >= RULES_MAX) return;
+            void saveTacticRules([...rules, { id: `r${Date.now().toString(36)}`, cond: "perdiendo", minute: 70, preset: "atacar" }]);
+          };
+          const upd = (id: string, patch: Partial<TacticRule>) => void saveTacticRules(rules.map((r) => (r.id === id ? { ...r, ...patch } : r)));
+          return (
+            <div className="space-y-2">
+              {rules.length === 0 && <p className="text-xs text-white/45">Ejemplo: «Si voy perdiendo desde el minuto 70 → 🔥 Atacar». Cada regla se activa una sola vez.</p>}
+              {rules.map((r) => (
+                <div key={r.id} className="flex flex-wrap items-center gap-1.5 rounded-xl border border-white/10 bg-white/4 p-2 text-xs">
+                  <span className="text-white/50">Si</span>
+                  <select value={r.cond} onChange={(e) => upd(r.id, { cond: e.target.value as TacticRule["cond"] })} className="rounded-lg border border-white/10 bg-transparent px-1.5 py-1">
+                    {(Object.keys(RULE_COND_LABEL) as TacticRule["cond"][]).map((k) => <option key={k} value={k}>{RULE_COND_LABEL[k]}</option>)}
+                  </select>
+                  <span className="text-white/50">desde el min</span>
+                  <select value={r.minute} onChange={(e) => upd(r.id, { minute: Number(e.target.value) })} className="rounded-lg border border-white/10 bg-transparent px-1.5 py-1">
+                    {[15, 30, 45, 55, 60, 65, 70, 75, 80, 85].map((m) => <option key={m} value={m}>{m}'</option>)}
+                  </select>
+                  <span className="text-white/50">→</span>
+                  <select value={r.preset} onChange={(e) => upd(r.id, { preset: e.target.value as TacticRule["preset"] })} className="rounded-lg border border-white/10 bg-transparent px-1.5 py-1">
+                    {(Object.keys(PRESET_PATCH) as TacticRule["preset"][]).map((k) => <option key={k} value={k}>{PRESET_PATCH[k].label}</option>)}
+                  </select>
+                  <button onClick={() => void saveTacticRules(rules.filter((x) => x.id !== r.id))} className="ml-auto text-rose-400">Quitar</button>
+                </div>
+              ))}
+              {rules.length < RULES_MAX && <Button size="sm" variant="outline" onClick={add}>+ Agregar regla</Button>}
+            </div>
+          );
+        })()}
+      </Card>
 
       <Card title="Si no puedo conectarme" subtitle="Los partidos de liga se juegan solos a su hora con tu alineación; este plan se aplica antes del pitazo">
         {(() => {

@@ -11,14 +11,14 @@ import { COUNTRIES, countryName } from "@/game/data/countries";
 import { PlayerAvatar } from "@/components/PlayerAvatar";
 import { GROUP_COLORS, POSITION_MAP, POSITIONS } from "@/game/data/traits";
 import {
-  ACADEMY_MAX_PROMOTIONS, academyNextDate, academyUpkeep, daysUntil,
+  ACADEMY_MAX_PROMOTIONS, academyNextDate, academyUpkeep, daysUntil, PIPELINE_MAX, STAGES,
 } from "@/game/youth";
 import { SQUAD_MAX } from "@/game/market";
 import { formatGameDate, realTimeUntil } from "@/game/time";
 import type { PositionCode } from "@/types";
 
 export default function AcademyPage() {
-  const { club, players, academy, setAcademyPrefs, promoteYouth } = useGame();
+  const { club, players, academy, setAcademyPrefs, promoteYouth, enrollYouth, promotePipelineYouth } = useGame();
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null);
 
@@ -155,11 +155,48 @@ export default function AcademyPage() {
                   {busy === c.id ? <Loader2 size={13} className="animate-spin" /> : <Check size={13} />}
                   {slotsLeft <= 0 ? "Sin cupo este mes" : players.length >= SQUAD_MAX ? "Plantilla llena" : `Subir al primer equipo`}
                 </Button>
+                <Button className="mt-2 w-full" size="sm" variant="outline" disabled={(academy.pipeline?.length ?? 0) >= PIPELINE_MAX || busy === c.id}
+                        onClick={async () => { setBusy(c.id); const e = await enrollYouth(c.id); setMsg(e ? { text: e, ok: false } : { text: `${p.name} entra a la cantera (Sub-17).`, ok: true }); setBusy(null); }}>
+                  🌱 Formar en la cantera ({academy.pipeline?.length ?? 0}/{PIPELINE_MAX})
+                </Button>
               </Card>
             );
           })}
         </div>
       )}
+
+      <Card title={`🌱 Cantera por etapas · ${academy.pipeline?.length ?? 0}/${PIPELINE_MAX}`} subtitle="Se forman Sub-17 → Sub-20 → Reserva (1 mes de juego por etapa) y mejoran solos">
+        {(academy.pipeline?.length ?? 0) === 0 ? (
+          <p className="text-sm text-white/45">Aún no formas a nadie. Elige «Formar en la cantera» en un canterano de arriba: no gasta cupo de promoción y suele llegar más fuerte.</p>
+        ) : (
+          <div className="space-y-2">
+            {academy.pipeline!.map((e) => {
+              const idx = STAGES.findIndex((s) => s.key === e.stage);
+              return (
+                <div key={e.id} className="rounded-xl border border-white/10 bg-white/4 p-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-bold">{e.player.name}</p>
+                      <p className="text-[11px] text-white/45">{e.player.age} años · {POSITION_MAP[e.player.position].short} · nivel <b>{Math.round(e.player.overall)}</b>{e.gain > 0 && <span className="text-turf-300"> (+{e.gain})</span>} · techo {Math.round(e.player.potential)}</p>
+                    </div>
+                    <Button size="sm" disabled={e.stage !== "reserva" || busy === e.id || players.length >= SQUAD_MAX}
+                            onClick={async () => { setBusy(e.id); const er = await promotePipelineYouth(e.id); setMsg(er ? { text: er, ok: false } : { text: `${e.player.name} sube al primer equipo.`, ok: true }); setBusy(null); }}>
+                      {e.stage === "reserva" ? "Subir" : "En formación"}
+                    </Button>
+                  </div>
+                  <div className="mt-2 flex items-center gap-1">
+                    {STAGES.map((st, i) => (
+                      <div key={st.key} className={`flex-1 rounded-md px-1 py-1 text-center text-[10px] font-bold ${i < idx ? "bg-turf-500/30 text-turf-300" : i === idx ? "bg-turf-500 text-[#fff]" : "bg-white/6 text-white/35"}`}>
+                        {st.label}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </Card>
 
       <Card title="Cómo funciona la academia">
         <ul className="grid gap-2 text-sm text-white/55 sm:grid-cols-2">
