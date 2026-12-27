@@ -9,9 +9,9 @@ import {
 import { Badge, Bar, Button, Card, EmptyState, Input, Modal, Rating, Select, StatTile } from "@/components/ui";
 import { useGame } from "@/state/GameContext";
 import { PlayerAvatar } from "@/components/PlayerAvatar";
-import { CLASS_STYLE, money, num } from "@/game/format";
+import { CLASS_STYLE, money, num, ratingColor } from "@/game/format";
 import { COUNTRIES, countryFlag } from "@/game/data/countries";
-import { GROUP_COLORS, PLAY_STYLES, POSITION_MAP, POSITIONS } from "@/game/data/traits";
+import { ATTRIBUTE_GROUPS, ATTRIBUTE_LABELS, GROUP_COLORS, PLAY_STYLES, POSITION_MAP, POSITIONS } from "@/game/data/traits";
 import {
   ALL_PERSONALITIES, DEFAULT_FILTERS, filterListings, renewalDemand, SQUAD_MAX, SQUAD_MIN,
   suggestedPrice, type Listing, type MarketFilters,
@@ -29,6 +29,14 @@ const KIND_STYLE: Record<string, string> = {
   loan: "border-amber-500/40 bg-amber-500/10 text-amber-300",
   free: "border-emerald-500/40 bg-emerald-500/10 text-emerald-300",
 };
+
+function topAttrs(p: Listing["player"]): [keyof Listing["player"]["attributes"], number][] {
+  const a = p.attributes;
+  const keys = (p.position === "GK"
+    ? ["reflexes", "handling", "aerialReach", "oneOnOne"]
+    : ["pace", "dribbling", "passing", "finishing"]) as (keyof typeof a)[];
+  return keys.map((k) => [k, a[k]] as [keyof typeof a, number]);
+}
 
 export default function MarketPage() {
   const {
@@ -215,7 +223,7 @@ export default function MarketPage() {
                 const p = l.player;
                 return (
                   <button key={l.id} onClick={() => openNegotiation(l)}
-                          className="rounded-2xl border border-white/8 bg-ink-850/80 p-3.5 text-left transition hover:border-turf-500/40">
+                          className="w-full min-w-0 overflow-hidden rounded-2xl border border-white/8 bg-ink-850/80 p-3.5 text-left transition hover:border-turf-500/40">
                     <div className="flex items-start gap-3">
                       <PlayerAvatar seed={p.seed} nationality={p.nationality} age={p.age} size={44} className="rounded-xl shrink-0" />
                       <Rating value={p.overall} size="lg" />
@@ -231,19 +239,27 @@ export default function MarketPage() {
                       </div>
                       <Badge className={KIND_STYLE[l.kind]}>{KIND_LABEL[l.kind]}</Badge>
                     </div>
-                    <div className="mt-2.5 grid grid-cols-3 gap-2 text-center">
-                      <div className="rounded-lg bg-white/5 p-1.5">
+                    <div className="mt-2.5 grid grid-cols-3 gap-1.5 text-center">
+                      <div className="min-w-0 rounded-lg bg-white/5 p-1.5">
                         <p className="text-[9px] uppercase text-white/35">Precio</p>
-                        <p className="text-xs font-bold">{l.kind === "free" ? "Libre" : money(l.askingPrice)}</p>
+                        <p className="truncate text-xs font-bold">{l.kind === "free" ? "Libre" : money(l.askingPrice)}</p>
                       </div>
-                      <div className="rounded-lg bg-white/5 p-1.5">
+                      <div className="min-w-0 rounded-lg bg-white/5 p-1.5">
                         <p className="text-[9px] uppercase text-white/35">Ficha</p>
-                        <p className="text-xs font-bold">{money(l.wageDemand)}</p>
+                        <p className="truncate text-xs font-bold">{money(l.wageDemand)}</p>
                       </div>
-                      <div className="rounded-lg bg-white/5 p-1.5">
+                      <div className="min-w-0 rounded-lg bg-white/5 p-1.5">
                         <p className="text-[9px] uppercase text-white/35">Interés</p>
-                        <p className="text-xs font-bold">{l.interest}%</p>
+                        <p className="truncate text-xs font-bold">{l.interest}%</p>
                       </div>
+                    </div>
+                    <div className="mt-2 grid grid-cols-4 gap-1 text-center">
+                      {topAttrs(p).map(([k, v]) => (
+                        <div key={k} className="min-w-0 rounded bg-white/5 px-1 py-0.5">
+                          <p className="truncate text-[8px] uppercase text-white/35">{ATTRIBUTE_LABELS[k].slice(0, 7)}</p>
+                          <p className={`text-[11px] font-bold tabular-nums ${ratingColor(v)}`}>{v}</p>
+                        </div>
+                      ))}
                     </div>
                     <div className="mt-2 flex items-center gap-2">
                       <Bar value={p.overall} className="flex-1" />
@@ -425,7 +441,7 @@ export default function MarketPage() {
       {/* --------------------- MODAL NEGOCIACIÓN --------------------- */}
       <Modal open={!!target} onClose={() => setTarget(null)} title="Negociación" wide>
         {target && (
-          <div className="space-y-4">
+          <div className="min-w-0 space-y-4 overflow-x-hidden">
             <div className="flex items-start gap-3">
               <Rating value={target.player.overall} size="lg" />
               <div className="min-w-0 flex-1">
@@ -438,8 +454,33 @@ export default function MarketPage() {
               <button onClick={() => navigate(`/jugador/${target.player.id}`)} className="text-xs text-turf-300 hover:underline">Ficha</button>
             </div>
 
-            <div className="grid grid-cols-3 gap-2 text-center">
-              <div className="rounded-xl bg-white/5 p-2.5">
+            <div className="rounded-xl border border-white/8 bg-white/[0.03] p-3">
+              <p className="mb-2 text-[11px] font-bold uppercase tracking-wider text-turf-300/80">Estadísticas</p>
+              <div className="mb-3 grid grid-cols-3 gap-1.5 text-center">
+                <div className="rounded-lg bg-white/5 p-1.5"><p className="text-[9px] uppercase text-white/35">Media</p><p className={`text-sm font-bold ${ratingColor(target.player.overall)}`}>{target.player.overall}</p></div>
+                <div className="rounded-lg bg-white/5 p-1.5"><p className="text-[9px] uppercase text-white/35">Potencial</p><p className={`text-sm font-bold ${ratingColor(target.player.potential)}`}>{target.player.potential}</p></div>
+                <div className="rounded-lg bg-white/5 p-1.5"><p className="text-[9px] uppercase text-white/35">Edad</p><p className="text-sm font-bold">{target.player.age}</p></div>
+              </div>
+              <div className="max-h-64 space-y-3 overflow-y-auto pr-1">
+                {ATTRIBUTE_GROUPS.filter((g) => (target.player.position === "GK" ? true : g.key !== "goalkeeping")).map((g) => (
+                  <div key={g.key}>
+                    <h4 className="mb-1 text-[10px] font-bold uppercase tracking-wider text-white/40">{g.label}</h4>
+                    <div className="space-y-1">
+                      {g.attrs.map((k) => (
+                        <div key={k} className="flex items-center gap-2">
+                          <span className="w-24 shrink-0 truncate text-[11px] text-white/50">{ATTRIBUTE_LABELS[k]}</span>
+                          <Bar value={target.player.attributes[k]} className="min-w-0 flex-1" />
+                          <span className={`w-6 shrink-0 text-right text-[11px] font-bold tabular-nums ${ratingColor(target.player.attributes[k])}`}>{target.player.attributes[k]}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-3 gap-1.5 text-center">
+              <div className="min-w-0 rounded-xl bg-white/5 p-2">
                 <p className="text-[10px] uppercase text-white/35">Piden</p>
                 <p className="font-bold">{target.kind === "free" ? "Libre" : money(target.askingPrice)}</p>
               </div>
