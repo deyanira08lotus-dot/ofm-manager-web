@@ -15,7 +15,8 @@ import { POSITION_MAP } from "@/game/data/traits";
 import {
   humanCount, nextWorldFixture, OFFER_STATUS_STYLE, worldMember, worldStandings,
 } from "@/game/multiplayer";
-import { formatGameDate, gameNow, realTimeUntil } from "@/game/time";
+import { formatGameDate, gameNow } from "@/game/time";
+import { kickoffLabel, kickoffOf, phaseOf, scheduledMinute } from "@/game/schedule";
 import type { Player } from "@/types";
 import { navigate } from "@/lib/router";
 import { rivalStyleOf } from "@/game/rivals";
@@ -42,12 +43,14 @@ type Scorer = {
 export default function LeaguePage() {
   const {
     club, players, world, inWorld, offersIn, offersOut, simulating, matches, rankings,
-    playWorldMatch, playFriendlyMatch, startLiveMatch, kickoffWorld,
+    startLiveMatch, startLiveFriendly, liveMatch, kickoffWorld,
     makeUserOffer, respondUserOffer, refreshOffers,
   } = useGame();
 
   const [tab, setTab] = useState<(typeof TABS)[number]["key"]>("clasificacion");
   const [busy, setBusy] = useState<string | null>(null);
+  const [tick, setTick] = useState(() => Date.now());
+  useEffect(() => { const t = window.setInterval(() => setTick(Date.now()), 1000); return () => window.clearInterval(t); }, []);
   const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null);
   const [target, setTarget] = useState<{ clubId: string; clubName: string; uid: string } | null>(null);
   const [squad, setSquad] = useState<Player[]>([]);
@@ -107,7 +110,9 @@ export default function LeaguePage() {
   }
 
   const rival = next ? worldMember(world, next.homeId === club.id ? next.awayId : next.homeId) : null;
-  const playable = next ? Date.parse(next.date) <= gameNow().getTime() : false;
+  const kick = next ? kickoffOf(next.date) : 0;
+  const phase = next ? phaseOf(kick, tick) : null;
+  const playable = phase === "en_juego";
   const myRow = standings.findIndex((r) => r.clubId === club.id) + 1;
   const selected = squad.find((p) => p.id === pick);
 
@@ -122,14 +127,9 @@ export default function LeaguePage() {
     }
   }
 
-  async function play() {
-    const err = await playWorldMatch();
-    if (!err) navigate("/partido");
-  }
-
   async function friendly() {
-    const result = await playFriendlyMatch();
-    if (result) navigate("/partido");
+    const err = await startLiveFriendly();
+    if (!err) navigate("/directo");
   }
 
   async function direct() {
@@ -197,21 +197,26 @@ export default function LeaguePage() {
             </div>
           </div>
           <div className="flex flex-wrap gap-2">
-            <Button variant="outline" onClick={friendly} disabled={simulating}>
-              <Swords size={15} /> Amistoso
-            </Button>
-            <Button variant="outline" onClick={direct} disabled={!next || !playable || simulating}>
-              <Radio size={15} /> Dirigir en directo
+            <Button variant="outline" onClick={friendly} disabled={simulating || !!liveMatch}>
+              <Swords size={15} /> Amistoso en directo
             </Button>
             {world.status === "abierta" && (
               <Button variant="outline" disabled={busy === "kick"} onClick={() => run("kick", kickoffWorld, "Calendario sorteado: ¡que empiece la Liga Mundial!")}>
                 {busy === "kick" ? <Loader2 size={15} className="animate-spin" /> : <Play size={15} />} Sortear calendario
               </Button>
             )}
-            <Button onClick={play} disabled={!next || !playable || simulating || world.status !== "en_juego"} size="lg">
-              {simulating ? <Loader2 size={16} className="animate-spin" /> : <Play size={16} />}
-              {playable ? "Simular partido" : next ? `Disponible en ${realTimeUntil(next.date)}` : "Sin partidos"}
-            </Button>
+            {liveMatch && !liveMatch.finished && liveMatch.fixtureId ? (
+              <Button onClick={() => navigate("/directo")} size="lg">
+                <Radio size={16} /> Volver al partido · min {liveMatch.minute}
+              </Button>
+            ) : (
+              <Button onClick={direct} disabled={!next || phase !== "en_juego" || world.status !== "en_juego"} size="lg">
+                {phase === "en_juego" ? <Radio size={16} /> : phase === "terminado" ? <Loader2 size={16} className="animate-spin" /> : <Timer size={16} />}
+                {phase === "en_juego" ? `🔴 En juego · min ${scheduledMinute(kick, tick)} · Entrar`
+                  : phase === "terminado" ? "Registrando resultado…"
+                  : next ? `Empieza ${kickoffLabel(kick)}` : "Sin partidos"}
+              </Button>
+            )}
           </div>
         </div>
         {rival && rival.isAi && (() => {
@@ -224,10 +229,10 @@ export default function LeaguePage() {
             </div>
           );
         })()}
-        {!playable && next && (
+        {phase === "pendiente" && next && (
           <p className="mt-3 flex items-center gap-1.5 rounded-lg bg-white/4 px-3 py-2 text-xs text-white/45">
-            <Timer size={13} /> El calendario avanza en tiempo real (1 día real = 3 días de juego). Mientras esperas puedes
-            disputar amistosos, ajustar la alineación o el entrenamiento.
+            <Timer size={13} /> Los partidos de liga empiezan a la hora programada y se juegan en tiempo real (unos 7 minutos).
+            Si no estás conectado, se juegan solos con tu alineación y verás el resultado después. Ajusta tu alineación antes del pitazo.
           </p>
         )}
         {!inWorld && (

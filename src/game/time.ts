@@ -73,3 +73,8 @@ export function realTimeUntil(gameISO: string): string {
   if (h >= 1) return `${h} h ${m} min`;
   return `${Math.max(1, m)} min`;
 }
+
+/** Instante real (ms) en que ocurre una fecha del juego */
+export function gameToRealMs(gameISO: string): number {
+  return REAL_EPOCH + (Date.parse(gameISO) - GAME_EPOCH) / RATE;
+}

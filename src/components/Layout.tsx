@@ -17,6 +17,8 @@ import { money } from "@/game/format";
 import { Modal } from "@/components/ui";
 import { WelcomeTour } from "@/components/WelcomeTour";
 import { feedback } from "@/lib/sfx";
+import { nextWorldFixture } from "@/game/multiplayer";
+import { kickoffOf, phaseOf } from "@/game/schedule";
 import { formatGameDate, gameNow, seasonIdOf } from "@/game/time";
 import { countryFlag } from "@/game/data/countries";
 
@@ -97,8 +99,12 @@ function ChileClock() {
 export function Layout({ children }: { children: ReactNode }) {
   const {
     club, profile, news, logout, mode, lastSeasonSummary, dismissSeasonSummary, notifications, liveMatch,
-    challengesIn, challengesOut, openSessions,
+    challengesIn, challengesOut, openSessions, world, startLiveMatch,
   } = useGame();
+  const [nowTick, setNowTick] = useState(() => Date.now());
+  useEffect(() => { const t = window.setInterval(() => setNowTick(Date.now()), 3000); return () => window.clearInterval(t); }, []);
+  const fxNow = club && world && world.status === "en_juego" ? nextWorldFixture(world, club.id) : null;
+  const leagueLive = !!fxNow && !liveMatch && phaseOf(kickoffOf(fxNow.date), nowTick) === "en_juego";
   const pendingIn = challengesIn.filter((c) => c.status === "pendiente");
   const waitingRival = challengesIn.find((c) => c.status === "aceptada" && openSessions.includes(c.id));
   const acceptedOut = challengesOut.find((c) => c.status === "aceptada");
@@ -196,7 +202,7 @@ export function Layout({ children }: { children: ReactNode }) {
             <div className="min-w-0 flex-1">
               <p className="truncate text-sm font-semibold sm:text-base">{club?.name ?? "Fútbol Manager Online"}</p>
               <p className="truncate text-[11px] text-white/40">
-                {formatGameDate(now)} · Temporada {seasonIdOf(now)} · v12
+                {formatGameDate(now)} · Temporada {seasonIdOf(now)} · v13
               </p>
             </div>
             {club && (
@@ -247,6 +253,12 @@ export function Layout({ children }: { children: ReactNode }) {
           <button onClick={() => navigate("/calendario")}
                   className="flex w-full animate-pulse items-center justify-center gap-2 bg-amber-500/25 px-4 py-2 text-xs font-bold text-amber-300 hover:bg-amber-500/35">
             {duelAlert}
+          </button>
+        )}
+        {leagueLive && !route.path.startsWith("/directo") && (
+          <button onClick={async () => { const err = await startLiveMatch(); if (!err) navigate("/directo"); }}
+                  className="flex w-full items-center justify-center gap-2 bg-rose-500/15 px-4 py-1.5 text-xs font-semibold text-rose-600 hover:bg-rose-500/25">
+            <Radio size={13} /> 🔴 ¡Tu partido de liga ya empezó! Toca para entrar al banquillo
           </button>
         )}
         {liveMatch && !route.path.startsWith("/directo") && (

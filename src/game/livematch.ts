@@ -107,6 +107,8 @@ export interface LiveMatchState {
   endMinute?: number;
   /** Tanda de penales, si la hubo */
   shootout?: Shootout;
+  /** Partido oficial con horario: instante real (ms) del pitazo inicial */
+  kickoffAt?: number;
 }
 
 /** Lado que dirige quien mira la pantalla */

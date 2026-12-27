@@ -443,25 +443,6 @@ export default function CalendarPage() {
                 >
                   Dirigir el partido en directo
                 </Button>
-                <Button
-                  variant="ghost"
-                  disabled={simulating}
-                  onClick={async () => {
-                    setFriendlyMsg(null);
-                    try {
-                      const result = await playFriendlyMatch({
-                        rivalId: rivalId || rivals[0].id,
-                        userHome,
-                      });
-                      if (result) navigate("/partido");
-                      else setFriendlyMsg("No se pudo jugar el amistoso (sin resultado).");
-                    } catch (e) {
-                      setFriendlyMsg("Error: " + (e instanceof Error ? e.message : String(e)));
-                    }
-                  }}
-                >
-                  {simulating ? "Simulando..." : "Simular rápido"}
-                </Button>
               </>
             )}
           </div>

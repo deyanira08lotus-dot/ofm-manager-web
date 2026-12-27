@@ -127,15 +127,9 @@ export default function CupsPage() {
                       </p>
                     </div>
                   </div>
-                  <Button size="lg" onClick={play} disabled={!playable || simulating}>
-                    {simulating ? <Loader2 size={16} className="animate-spin" /> : <Play size={16} />}
-                    {playable ? "Simular" : `Disponible en ${realTimeUntil(tie.date)}`}
+                  <Button size="lg" onClick={playLive} disabled={!playable || simulating}>
+                    <Play size={16} /> {playable ? "Jugar en directo" : `Disponible en ${realTimeUntil(tie.date)}`}
                   </Button>
-                  {playable && (
-                    <Button size="lg" onClick={playLive} disabled={simulating}>
-                      <Play size={16} /> Dirigir en directo
-                    </Button>
-                  )}
                 </div>
                 {!playable && (
                   <p className="mt-3 flex items-center gap-1.5 rounded-lg bg-white/4 px-3 py-2 text-xs text-white/45">

@@ -96,6 +96,8 @@ import {
 import { SQUAD_MAX } from "@/game/market";
 import { uid } from "@/game/rng";
 import { gameNow } from "@/game/time";
+import type { Fixture } from "@/game/league";
+import { kickoffOf, phaseOf, scheduledMinute, breakEndsAt, MIN_MS } from "@/game/schedule";
 
 interface GameState {
   ready: boolean;
@@ -308,6 +310,31 @@ function absencesText(match: MatchResult, players: Player[]): string {
 
 const Ctx = createContext<GameState | null>(null);
 
+/** Partido oficial de la Liga Mundial: se crea desde el calendario y queda atado a su horario */
+function buildWorldLiveMatch(world: WorldLeague, club: Club, players: Player[], coachLevel: number, fx: Fixture, kick: number): LiveMatchState | null {
+  const isHome = fx.homeId === club.id;
+  const rival = worldMember(world, isHome ? fx.awayId : fx.homeId);
+  if (!rival) return null;
+  const userTeam = buildUserTeam(club, players, coachLevel);
+  const aiTeam = buildAiTeam(rival, rival.country, `${world.id}:${fx.id}`);
+  aiTeam.name = rival.name;
+  aiTeam.short = rival.shortName;
+  aiTeam.colors = rival.colors;
+  const lm = createLiveMatch({
+    id: `ml_${fx.id}_${uid("x").slice(-5)}`,
+    seed: `${world.id}:${fx.id}:${world.seasonId}`,
+    date: fx.date,
+    competition: `${world.name} · Jornada ${fx.round}`,
+    round: fx.round,
+    leagueId: world.id,
+    fixtureId: fx.id,
+    home: isHome ? userTeam : aiTeam,
+    away: isHome ? aiTeam : userTeam,
+  });
+  lm.kickoffAt = kick;
+  return lm;
+}
+
 export function GameProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false);
   const [user, setUser] = useState<AuthUser | null>(null);
@@ -340,6 +367,8 @@ export function GameProvider({ children }: { children: ReactNode }) {
   const soloBreakRef = useRef<{ id: string; until: number } | null>(null);
   const liveEventCount = useRef<{ id: string; n: number } | null>(null);
   const apiRef = useRef<GameState | null>(null);
+  const [clockTick, setClockTick] = useState(0);
+  const autoFinishId = useRef<string | null>(null);
   const [challengesOut, setChallengesOut] = useState<FriendlyChallenge[]>([]);
   const [managerCups, setManagerCups] = useState<ManagerCup[]>([]);
   const [privateLeagues, setPrivateLeagues] = useState<PrivateLeague[]>([]);
@@ -2111,29 +2140,17 @@ export function GameProvider({ children }: { children: ReactNode }) {
 
       async startLiveMatch() {
         if (!club || !world) return "Sin datos";
+        if (liveMatch && !liveMatch.finished) return null;
         const fx = nextWorldFixture(world, club.id);
         if (!fx) return "No hay partidos pendientes.";
-      if (Date.parse(fx.date) > gameNow().getTime()) return "Todavía no es la fecha del partido.";
-        const isHome = fx.homeId === club.id;
-        const rival = worldMember(world, isHome ? fx.awayId : fx.homeId);
-        if (!rival) return "Rival no encontrado.";
-
-        const userTeam = buildUserTeam(club, players, coachLevel);
-        const aiTeam = buildAiTeam(rival, rival.country, `${world.id}:${fx.id}`);
-        aiTeam.name = rival.name;
-        aiTeam.short = rival.shortName;
-        aiTeam.colors = rival.colors;
-        setLiveMatch(createLiveMatch({
-          id: `ml_${fx.id}_${uid("x").slice(-5)}`,
-          seed: `${world.id}:${fx.id}:${world.seasonId}`,
-          date: fx.date,
-          competition: `${world.name} · Jornada ${fx.round}`,
-          round: fx.round,
-          leagueId: world.id,
-          fixtureId: fx.id,
-          home: isHome ? userTeam : aiTeam,
-          away: isHome ? aiTeam : userTeam,
-        }));
+        const kick = kickoffOf(fx.date);
+        const phase = phaseOf(kick);
+        if (phase === "pendiente") return "Todavía no es la hora del partido.";
+        if (phase === "terminado") return "El partido ya terminó; el resultado se registra solo.";
+        const lm = buildWorldLiveMatch(world, club, players, coachLevel, fx, kick);
+        if (!lm) return "Rival no encontrado.";
+        // Entra con el reloj en el minuto que marca el horario
+        setLiveMatch(advanceLive(lm, scheduledMinute(kick)).state);
         return null;
       },
 
@@ -2738,12 +2755,62 @@ export function GameProvider({ children }: { children: ReactNode }) {
   }, [club?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
 
+  // Partido oficial sin dirigir: a la hora programada se juega solo y el resultado queda registrado
+  useEffect(() => {
+    if (!club || !world || world.status !== "en_juego") return;
+    const check = () => {
+      const st = apiRef.current;
+      if (!st || st.liveMatch) return;
+      const fx = nextWorldFixture(world, club.id);
+      if (!fx) return;
+      const kick = kickoffOf(fx.date);
+      if (phaseOf(kick) !== "terminado") return;
+      const lm = buildWorldLiveMatch(world, club, players, coachLevel, fx, kick);
+      if (!lm) return;
+      const done = advanceLive(lm, 120).state;
+      autoFinishId.current = done.id;
+      setLiveMatch(done);
+    };
+    const t0 = window.setTimeout(check, 2500);
+    const t = window.setInterval(check, 15000);
+    return () => { window.clearTimeout(t0); window.clearInterval(t); };
+  }, [club, world, players, coachLevel]);
+
+  // Cierra el partido jugado solo; y si dirigiste uno en vivo y no confirmaste, se confirma tras 2 minutos
+  useEffect(() => {
+    const lm = liveMatch;
+    if (!lm || !lm.finished) return;
+    if (autoFinishId.current === lm.id) {
+      autoFinishId.current = null;
+      void apiRef.current?.finishLiveMatch();
+      return;
+    }
+    if (lm.kickoffAt && !pvp.current) {
+      const t = window.setTimeout(() => { void apiRef.current?.finishLiveMatch(); }, 120000);
+      return () => window.clearTimeout(t);
+    }
+  }, [liveMatch]);
+
   // Reloj del partido en vivo: vive aquí para que siga corriendo aunque el usuario salga de la pantalla.
   // Corre en el partido en solitario y en el anfitrión de un duelo (el invitado sigue al anfitrión).
   useEffect(() => {
     const lm = liveMatch;
     if (!lm || lm.finished) return;
     if (lm.viewSide !== undefined && lm.viewSide !== lm.userSide) return;
+    // Partido oficial con horario: el reloj sigue la hora de pitazo, igual para todos
+    if (lm.kickoffAt) {
+      const kick = lm.kickoffAt;
+      if (lm.minute === 45) setSoloBreakUntil(breakEndsAt(kick));
+      const target = scheduledMinute(kick);
+      const wait = target > lm.minute ? 0 : 900;
+      const t = window.setTimeout(() => {
+        const m = scheduledMinute(kick);
+        if (m > lm.minute) apiRef.current?.advanceLiveMatch(m);
+        else if (Date.now() >= kick + 90 * MIN_MS + 31000) apiRef.current?.advanceLiveMatch(90);
+        else setClockTick((n) => n + 1);
+      }, wait);
+      return () => window.clearTimeout(t);
+    }
     let until = lm.humanSides ? pvpBreakUntil : 0;
     if (!lm.humanSides && lm.minute === 45) {
       if (soloBreakRef.current?.id !== lm.id) {
@@ -2758,7 +2825,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
     liveEventCount.current = { id: lm.id, n: lm.events.length };
     const t = window.setTimeout(() => apiRef.current?.advanceLiveMatch(lm.minute + 1), Math.max(wait, hadEv ? 6000 : 2800));
     return () => window.clearTimeout(t);
-  }, [liveMatch, pvpBreakUntil]);
+  }, [liveMatch, pvpBreakUntil, clockTick]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
