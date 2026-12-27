@@ -3,7 +3,7 @@
  */
 import { AlertTriangle, CheckCircle2, Cloud, Database, GitBranch, Rocket, Trash2, XCircle } from "lucide-react";
 import { useRef, useState } from "react";
-import { usePwa } from "@/lib/pwa";
+import { notificationStatus, requestNotifications, usePwa } from "@/lib/pwa";
 import { feedback, setSfxEnabled, setVibrationEnabled, sfxEnabled, vibrationEnabled } from "@/lib/sfx";
 import { backupFileName, buildBackup, parseBackup, restoreBackup, type BackupFile } from "@/lib/backup";
 import { Button, Card } from "@/components/ui";
@@ -272,6 +272,7 @@ function BackupCard({ uid, clubName }: { uid: string; clubName: string | null })
 function SoundCard() {
   const [snd, setSnd] = useState(sfxEnabled());
   const [vib, setVib] = useState(vibrationEnabled());
+  const [notif, setNotif] = useState<string>(notificationStatus());
   const canVibrate = typeof navigator !== "undefined" && "vibrate" in navigator;
   const row = (label: string, desc: string, on: boolean, toggle: () => void) => (
     <button onClick={toggle} className="flex w-full items-center justify-between gap-3 rounded-xl border border-white/10 px-3 py-2.5 text-left hover:bg-white/5">
@@ -292,6 +293,13 @@ function SoundCard() {
           const v = !vib; setVibrationEnabled(v); setVib(v); if (v) feedback.alert();
         })}
       </div>
+      {notificationStatus() !== "unsupported" && (
+        <div className="mt-2">
+          {row("Aviso antes del partido", notif === "granted" ? "Te avisamos 10 min antes del pitazo mientras el juego esté abierto en segundo plano." : "Toca para permitir avisos en este dispositivo.", notif === "granted", async () => {
+            const r = await requestNotifications(); setNotif(r);
+          })}
+        </div>
+      )}
       <p className="mt-2 text-[11px] text-white/35">El ambiente del estadio en los partidos en vivo se controla con su propio botón dentro del partido.</p>
     </Card>
   );

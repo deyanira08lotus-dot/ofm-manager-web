@@ -19,6 +19,7 @@ import {
 } from "@/game/cups";
 import { formatGameDate, realTimeUntil, gameNow } from "@/game/time";
 import { navigate } from "@/lib/router";
+import { kickoffLabel, kickoffOf, phaseOf } from "@/game/schedule";
 
 const CUP_KINDS: CupKind[] = ["nacional", "supercopa", "internacional", "verano"];
 const WEEKDAYS = ["L", "M", "X", "J", "V", "S", "D"];
@@ -194,6 +195,47 @@ export default function CalendarPage() {
           Tocá un día para ver los partidos o encontrar hueco para un amistoso.
         </p>
       </div>
+
+      {world && club && (() => {
+        const mineAll = world.fixtures.filter((f) => !f.played && (f.homeId === club.id || f.awayId === club.id)).slice(0, 5);
+        const first = mineAll[0];
+        const roundFx = first ? world.fixtures.filter((f) => f.round === first.round) : [];
+        return (
+          <Card title="Próximos partidos oficiales" subtitle="Hora de Chile · se juegan solos si no estás">
+            <div className="space-y-1.5">
+              {mineAll.length === 0 && <p className="text-sm text-white/45">No quedan partidos de liga por jugar.</p>}
+              {mineAll.map((f) => {
+                const rv = worldMember(world, f.homeId === club.id ? f.awayId : f.homeId);
+                const ph = phaseOf(kickoffOf(f.date));
+                return (
+                  <div key={f.id} className="flex items-center justify-between gap-2 rounded-xl border border-white/8 px-3 py-2">
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-semibold">J{f.round} · {f.homeId === club.id ? "vs" : "en"} {rv?.name ?? "Rival"}</p>
+                      <p className="text-[11px] text-white/45">{kickoffLabel(kickoffOf(f.date))} · {f.homeId === club.id ? "Local" : "Visitante"}</p>
+                    </div>
+                    <Badge className={ph === "en_juego" ? "border-rose-500/40 bg-rose-500/15 text-rose-500" : ""}>
+                      {ph === "en_juego" ? "🔴 En juego" : ph === "terminado" ? "Por registrar" : `en ${realTimeUntil(f.date)}`}
+                    </Badge>
+                  </div>
+                );
+              })}
+            </div>
+            {first && roundFx.length > 1 && (
+              <>
+                <p className="mb-1 mt-3 text-[10px] font-bold uppercase tracking-wider text-white/35">Jornada {first.round} completa</p>
+                <div className="space-y-0.5 text-xs">
+                  {roundFx.map((f) => (
+                    <div key={f.id} className="flex justify-between gap-2 px-1">
+                      <span className="truncate">{worldMember(world, f.homeId)?.name} - {worldMember(world, f.awayId)?.name}</span>
+                      <span className="shrink-0 text-white/45">{f.played ? `${f.homeGoals}-${f.awayGoals}` : kickoffLabel(kickoffOf(f.date))}</span>
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
+          </Card>
+        );
+      })()}
 
       <Card dense>
         <div className="flex items-center justify-between px-4 py-3">

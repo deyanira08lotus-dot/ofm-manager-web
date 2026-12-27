@@ -8,7 +8,7 @@ import {
   createContext, useCallback, useContext, useEffect, useMemo, useRef, useState,
   type ReactNode,
 } from "react";
-import type { Club, NewsItem, Player, StaffMember, Tactics, UserProfile } from "@/types";
+import type { AbsentPlan, Club, NewsItem, Player, StaffMember, Tactics, UserProfile } from "@/types";
 import { backend, type AuthUser, type RankingRow } from "@/services/backend";
 import type { CreateClubInput } from "@/game/club";
 import {
@@ -97,6 +97,8 @@ import { SQUAD_MAX } from "@/game/market";
 import { uid } from "@/game/rng";
 import { gameNow } from "@/game/time";
 import type { Fixture } from "@/game/league";
+import { applyAbsentPlan } from "@/game/absent";
+import { addUnseenReplay } from "@/lib/replays";
 import { kickoffOf, phaseOf, scheduledMinute, breakEndsAt, MIN_MS } from "@/game/schedule";
 
 interface GameState {
@@ -122,6 +124,7 @@ interface GameState {
   createClub(input: Omit<CreateClubInput, "ownerUid" | "managerName">): Promise<void>;
   refresh(): Promise<void>;
   saveTactics(t: Tactics): Promise<void>;
+  saveAbsentPlan(plan: AbsentPlan): Promise<void>;
   saveTraining(t: Club["training"]): Promise<void>;
   startPreseason(kind: PreseasonKind): Promise<string | null>;
   setPlayerTraining(playerId: string, focus: string | null, role: string): Promise<void>;
@@ -1125,6 +1128,12 @@ export function GameProvider({ children }: { children: ReactNode }) {
         if (!club) return;
         setClub({ ...club, tactics: t });
         await backend.saveTactics(club.id, t);
+      },
+      async saveAbsentPlan(plan) {
+        if (!club) return;
+        const next = { ...club, absentPlan: plan };
+        setClub(next);
+        await backend.saveClub(next);
       },
       async saveTraining(t) {
         if (!club) return;
@@ -2765,7 +2774,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       if (!fx) return;
       const kick = kickoffOf(fx.date);
       if (phaseOf(kick) !== "terminado") return;
-      const lm = buildWorldLiveMatch(world, club, players, coachLevel, fx, kick);
+      const lm = buildWorldLiveMatch(world, applyAbsentPlan(club, players), players, coachLevel, fx, kick);
       if (!lm) return;
       const done = advanceLive(lm, 120).state;
       autoFinishId.current = done.id;
@@ -2782,7 +2791,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
     if (!lm || !lm.finished) return;
     if (autoFinishId.current === lm.id) {
       autoFinishId.current = null;
-      void apiRef.current?.finishLiveMatch();
+      void apiRef.current?.finishLiveMatch().then((m) => { if (m) addUnseenReplay(m.id); });
       return;
     }
     if (lm.kickoffAt && !pvp.current) {

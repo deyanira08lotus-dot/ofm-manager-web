@@ -11,6 +11,7 @@ import { navigate } from "@/lib/router";
 import type { MatchEvent, MatchResult, MatchSideResult } from "@/game/match";
 import { POSITION_MAP } from "@/game/data/traits";
 import GoalReplay from "@/components/GoalReplay";
+import { removeUnseenReplay } from "@/lib/replays";
 
 const EVENT_ICON: Record<MatchEvent["type"], string> = {
   goal: "⚽", save: "🧤", miss: "😖", card: "🟨", sub: "🔄", injury: "🚑", info: "📣",
@@ -158,6 +159,7 @@ export default function MatchPage({ matchId }: { matchId?: string }) {
 
   const [minute, setMinute] = useState(0);
   const [playing, setPlaying] = useState(true);
+  const [speed, setSpeed] = useState<"lento" | "normal" | "rapido">("normal");
   const [tab, setTab] = useState<"local" | "visitante">("local");
   const timer = useRef<number | null>(null);
   const feedRef = useRef<HTMLDivElement | null>(null);
@@ -169,6 +171,7 @@ export default function MatchPage({ matchId }: { matchId?: string }) {
       if (live) sessionStorage.removeItem("fm.report");
     } catch { /* sin storage */ }
     // Un partido que acabás de dirigir en directo ya lo viste: va directo al informe
+    if (match) removeUnseenReplay(match.id);
     setMinute(live ? (match?.duration ?? 90) : 0);
     setPlaying(!live);
   }, [match?.id]);
@@ -177,9 +180,9 @@ export default function MatchPage({ matchId }: { matchId?: string }) {
     if (!match || !playing) return;
     const end = match.duration ?? 90;
     if (minute >= end) { setPlaying(false); return; }
-    timer.current = window.setTimeout(() => setMinute((m) => Math.min(end, m + 1)), 55);
+    timer.current = window.setTimeout(() => setMinute((m) => Math.min(end, m + 1)), speed === "lento" ? 1500 : speed === "normal" ? 350 : 55);
     return () => { if (timer.current) window.clearTimeout(timer.current); };
-  }, [match, playing, minute]);
+  }, [match, playing, minute, speed]);
 
   useEffect(() => {
     feedRef.current?.scrollTo({ top: 0, behavior: "smooth" });
@@ -242,6 +245,12 @@ export default function MatchPage({ matchId }: { matchId?: string }) {
           <Button variant="outline" size="sm" onClick={() => setPlaying((p) => !p)} disabled={finished}>
             {playing ? <Pause size={14} /> : <Play size={14} />} {playing ? "Pausar" : "Reanudar"}
           </Button>
+          {(["lento", "normal", "rapido"] as const).map((k) => (
+            <button key={k} onClick={() => setSpeed(k)} disabled={finished}
+                    className={`rounded-md px-2 py-1 text-[11px] font-semibold ${speed === k ? "bg-turf-500 text-[#fff]" : "text-white/50"}`}>
+              {k === "lento" ? "Como en vivo" : k === "normal" ? "Normal" : "Rápido"}
+            </button>
+          ))}
           <Button variant="subtle" size="sm" onClick={() => { setPlaying(false); setMinute(match.duration ?? 90); }}>
             <FastForward size={14} /> Ver resultado
           </Button>

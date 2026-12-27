@@ -17,6 +17,8 @@ import { money } from "@/game/format";
 import { Modal } from "@/components/ui";
 import { WelcomeTour } from "@/components/WelcomeTour";
 import { feedback } from "@/lib/sfx";
+import { unseenReplays } from "@/lib/replays";
+import { notify } from "@/lib/pwa";
 import { nextWorldFixture } from "@/game/multiplayer";
 import { kickoffOf, phaseOf } from "@/game/schedule";
 import { formatGameDate, gameNow, seasonIdOf } from "@/game/time";
@@ -99,11 +101,33 @@ function ChileClock() {
 export function Layout({ children }: { children: ReactNode }) {
   const {
     club, profile, news, logout, mode, lastSeasonSummary, dismissSeasonSummary, notifications, liveMatch,
-    challengesIn, challengesOut, openSessions, world, startLiveMatch,
+    challengesIn, challengesOut, openSessions, world, startLiveMatch, matches,
   } = useGame();
   const [nowTick, setNowTick] = useState(() => Date.now());
   useEffect(() => { const t = window.setInterval(() => setNowTick(Date.now()), 3000); return () => window.clearInterval(t); }, []);
   const fxNow = club && world && world.status === "en_juego" ? nextWorldFixture(world, club.id) : null;
+  // Repeticiones pendientes: partidos que se jugaron solos mientras no estabas
+  const [replayIds, setReplayIds] = useState<string[]>(() => unseenReplays());
+  useEffect(() => {
+    const f = () => setReplayIds(unseenReplays());
+    window.addEventListener("gp:replays", f);
+    return () => window.removeEventListener("gp:replays", f);
+  }, []);
+  const replayMatch = matches.find((m) => replayIds.includes(m.id)) ?? null;
+  // Cuenta regresiva y aviso previo al partido de liga
+  const kickNext = fxNow ? kickoffOf(fxNow.date) : 0;
+  const minsToKick = fxNow ? Math.ceil((kickNext - nowTick) / 60000) : 0;
+  const soon = !!fxNow && minsToKick > 0 && minsToKick <= 15;
+  useEffect(() => {
+    if (!fxNow) return;
+    const wait = kickNext - 10 * 60000 - Date.now();
+    if (wait < 0 || wait > 6 * 3600000) return;
+    const t = window.setTimeout(() => {
+      feedback.alert();
+      notify("⚽ Tu partido empieza en 10 minutos", "Revisa tu alineación antes del pitazo.");
+    }, wait);
+    return () => window.clearTimeout(t);
+  }, [fxNow?.id, kickNext]); // eslint-disable-line react-hooks/exhaustive-deps
   const leagueLive = !!fxNow && !liveMatch && phaseOf(kickoffOf(fxNow.date), nowTick) === "en_juego";
   const pendingIn = challengesIn.filter((c) => c.status === "pendiente");
   const waitingRival = challengesIn.find((c) => c.status === "aceptada" && openSessions.includes(c.id));
@@ -202,7 +226,7 @@ export function Layout({ children }: { children: ReactNode }) {
             <div className="min-w-0 flex-1">
               <p className="truncate text-sm font-semibold sm:text-base">{club?.name ?? "Fútbol Manager Online"}</p>
               <p className="truncate text-[11px] text-white/40">
-                {formatGameDate(now)} · Temporada {seasonIdOf(now)} · v13
+                {formatGameDate(now)} · Temporada {seasonIdOf(now)} · v14
               </p>
             </div>
             {club && (
@@ -253,6 +277,18 @@ export function Layout({ children }: { children: ReactNode }) {
           <button onClick={() => navigate("/calendario")}
                   className="flex w-full animate-pulse items-center justify-center gap-2 bg-amber-500/25 px-4 py-2 text-xs font-bold text-amber-300 hover:bg-amber-500/35">
             {duelAlert}
+          </button>
+        )}
+        {replayMatch && !route.path.startsWith("/partido") && !route.path.startsWith("/directo") && (
+          <button onClick={() => navigate(`/partido/${replayMatch.id}`)}
+                  className="flex w-full items-center justify-center gap-2 bg-sky-500/15 px-4 py-1.5 text-xs font-semibold text-sky-700 hover:bg-sky-500/25">
+            🎬 Se jugó tu partido: {replayMatch.home.short} {replayMatch.home.goals}-{replayMatch.away.goals} {replayMatch.away.short} · toca para ver la repetición
+          </button>
+        )}
+        {soon && !leagueLive && !liveMatch && !route.path.startsWith("/alineacion") && (
+          <button onClick={() => navigate("/alineacion")}
+                  className="flex w-full items-center justify-center gap-2 bg-amber-500/15 px-4 py-1.5 text-xs font-semibold text-amber-700 hover:bg-amber-500/25">
+            ⏰ Tu partido empieza en {minsToKick} min · revisa tu alineación
           </button>
         )}
         {leagueLive && !route.path.startsWith("/directo") && (

@@ -4,6 +4,7 @@
 import { useMemo, useState } from "react";
 import { ArrowLeftRight, BarChart3, Check, Save, Shield, Sparkles, Users, Wand2 } from "lucide-react";
 import { Badge, Button, Card, Modal, Rating, Select } from "@/components/ui";
+import { WANT, ABSENT_LABEL, DEFAULT_ABSENT_PLAN } from "@/game/absent";
 import { useGame } from "@/state/GameContext";
 import { FORMATIONS, GROUP_COLORS, POSITION_MAP } from "@/game/data/traits";
 import { captainEffect, resolveLineup, teamChemistry, teamPower } from "@/game/match";
@@ -20,15 +21,9 @@ const SLOT_POS: Record<string, Record<string, [number, number]>> = {
   "5-3-2": { GK: [50, 91], LB: [10, 66], CB1: [30, 79], CB2: [50, 82], CB3: [70, 79], RB: [90, 66], CM1: [30, 48], CM2: [50, 54], CM3: [70, 48], ST1: [37, 17], ST2: [63, 17] },
 };
 
-const WANT: Record<string, string[]> = {
-  GK: ["GK"], LB: ["LB", "CB"], RB: ["RB", "CB"], CB1: ["CB"], CB2: ["CB"], CB3: ["CB"],
-  DM: ["DM", "CM"], DM1: ["DM", "CM"], DM2: ["DM", "CM"], CM1: ["CM", "AM"], CM2: ["CM", "DM"], CM3: ["CM"],
-  LM: ["LW", "CM"], RM: ["RW", "CM"], AM: ["AM", "CM"],
-  LW: ["LW", "AM", "ST"], RW: ["RW", "AM", "ST"], ST: ["ST", "AM"], ST1: ["ST"], ST2: ["ST", "AM"],
-};
 
 export default function LineupPage() {
-  const { club, players, staff, saveTactics } = useGame();
+  const { club, players, staff, saveTactics, saveAbsentPlan } = useGame();
   const [draft, setDraft] = useState<Tactics | null>(club ? { ...club.tactics } : null);
   const [picking, setPicking] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
@@ -504,6 +499,35 @@ export default function LineupPage() {
           <Button variant="outline" onClick={() => setStarterSwapTarget(null)}>Cancelar</Button>
         </div>
       </Modal>
+
+      <Card title="Si no puedo conectarme" subtitle="Los partidos de liga se juegan solos a su hora con tu alineación; este plan se aplica antes del pitazo">
+        {(() => {
+          const plan = club?.absentPlan ?? DEFAULT_ABSENT_PLAN;
+          return (
+            <div className="space-y-3">
+              <div>
+                <p className="mb-1.5 text-xs font-semibold text-white/55">Estilo de juego</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {(["club", "atacar", "normal", "cerrar"] as const).map((k) => (
+                    <button key={k} onClick={() => void saveAbsentPlan({ ...plan, mentality: k })}
+                            className={`rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition ${plan.mentality === k ? "border-turf-500/50 bg-turf-500/15 text-turf-300" : "border-white/10 bg-white/4 text-white/55"}`}>
+                      {ABSENT_LABEL[k]}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <button onClick={() => void saveAbsentPlan({ ...plan, autoRotate: !plan.autoRotate })}
+                      className="flex w-full items-center justify-between gap-3 rounded-xl border border-white/10 px-3 py-2.5 text-left">
+                <span>
+                  <span className="block text-sm font-semibold">Rotar cansados y lesionados</span>
+                  <span className="block text-[11px] text-white/40">Cambia a los titulares con poca energía por el mejor reemplazo.</span>
+                </span>
+                <span className={`shrink-0 rounded-full px-3 py-1 text-xs font-bold ${plan.autoRotate ? "bg-turf-500/20 text-turf-300" : "bg-white/8 text-white/40"}`}>{plan.autoRotate ? "Sí" : "No"}</span>
+              </button>
+            </div>
+          );
+        })()}
+      </Card>
 
       <p className="flex items-center justify-center gap-1.5 pb-2 text-[11px] text-white/25">
         <Shield size={12} /> La táctica se guarda en tu club y la usa el simulador · <Sparkles size={12} /> FASE 2

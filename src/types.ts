@@ -217,7 +217,16 @@ export interface Tactics {
   freeKickTakerId?: string | null;
 }
 
+/** Plan para partidos oficiales que se juegan sin que el manager esté conectado */
+export interface AbsentPlan {
+  /** "club" = la mentalidad que ya tienes guardada */
+  mentality: "club" | "atacar" | "normal" | "cerrar";
+  /** Cambia a los titulares muy cansados por el mejor reemplazo */
+  autoRotate: boolean;
+}
+
 export interface Club {
+  absentPlan?: AbsentPlan;
   id: string;
   ownerUid: string;
   managerName: string;

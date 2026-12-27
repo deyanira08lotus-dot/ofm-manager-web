@@ -18,6 +18,7 @@ import {
 } from "@/game/livematch";
 import { navigate } from "@/lib/router";
 import { feedback, vibrate } from "@/lib/sfx";
+import { liveRoundScores, liveTable } from "@/game/liveRound";
 import { QUICK_CHAT } from "@/game/multiplayer";
 import type { Tactics } from "@/types";
 
@@ -27,7 +28,7 @@ const EVENT_ICON: Record<string, string> = {
 
 export default function LiveMatchPage() {
   const {
-    liveMatch, advanceLiveMatch, liveSubstitution, liveTacticChange, finishLiveMatch, abandonLiveMatch,
+    world, club, liveMatch, advanceLiveMatch, liveSubstitution, liveTacticChange, finishLiveMatch, abandonLiveMatch,
     pvpWaiting, cancelPvp, startLiveChallenge, pvpChat, pvpSide, sendPvpChat, pvpBreakUntil, soloBreakUntil, pvpStale,
   } = useGame();
 
@@ -362,6 +363,39 @@ export default function LiveMatchPage() {
           )}
         </div>
       </div>
+
+      {/* Jornada en vivo: otros partidos y tabla provisional */}
+      {liveMatch.fixtureId && world && (() => {
+        const mine = { hg: liveMatch.goals.home, ag: liveMatch.goals.away };
+        const rows = liveRoundScores(world, liveMatch.round ?? world.round, liveMatch.fixtureId, liveMatch.minute, mine);
+        if (rows.length < 2) return null;
+        const table = liveTable(world, rows);
+        const myId = club?.id;
+        return (
+          <Card title="Jornada en vivo" subtitle={`Min ${liveMatch.minute}' · los demás partidos van al mismo reloj`}>
+            <div className="space-y-1">
+              {rows.map((r) => (
+                <div key={r.id} className={`grid grid-cols-[1fr_auto_1fr] items-center gap-2 rounded-lg px-2 py-1 text-xs ${r.mine ? "bg-turf-500/10 font-bold" : ""}`}>
+                  <span className="truncate text-right">{r.homeName}</span>
+                  <span className="rounded bg-white/8 px-2 py-0.5 font-black tabular-nums">{r.hg} - {r.ag}</span>
+                  <span className="truncate">{r.awayName}</span>
+                </div>
+              ))}
+            </div>
+            <p className="mb-1 mt-3 text-[10px] font-bold uppercase tracking-wider text-white/35">Tabla provisional</p>
+            <div className="space-y-0.5">
+              {table.slice(0, 12).map((r, i) => (
+                <div key={r.clubId} className={`grid grid-cols-[1.5rem_1fr_2rem_2.5rem] items-center gap-1 rounded px-2 py-0.5 text-xs ${r.clubId === myId ? "bg-turf-500/10 font-bold" : ""}`}>
+                  <span className="text-white/40">{i + 1}</span>
+                  <span className="truncate">{r.name}</span>
+                  <span className="text-center tabular-nums text-white/50">{r.gf - r.ga > 0 ? "+" : ""}{r.gf - r.ga}</span>
+                  <span className="text-right font-black tabular-nums">{r.points}</span>
+                </div>
+              ))}
+            </div>
+          </Card>
+        );
+      })()}
 
       {/* Campo visual */}
       {liveMatch.minute === 45 && !liveMatch.finished && (() => {
