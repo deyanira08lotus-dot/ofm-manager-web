@@ -908,6 +908,28 @@ export function GameProvider({ children }: { children: ReactNode }) {
   }, [club, scouting, dressingRoom]);
 
   /** Jugadores con condición y estadísticas de la temporada aplicadas */
+  // Recuperación física mientras la app sigue abierta (1 día real = 3 de juego).
+  // Antes solo se recuperaba al abrir la app, así que con la pestaña abierta los jugadores no descansaban.
+  const liveActiveRef = useRef(false);
+  liveActiveRef.current = !!liveMatch;
+  useEffect(() => {
+    const tick = () => {
+      if (liveActiveRef.current) return;
+      setLeague((cur) => {
+        if (!cur) return cur;
+        const gd = Math.floor(((Date.now() - (cur.updatedAt ?? Date.now())) / 86400000) * 3);
+        if (gd < 1) return cur;
+        const next = { ...recoverConditions(cur, gd), updatedAt: Date.now() };
+        backend.saveLeague(next).catch(() => {});
+        return next;
+      });
+    };
+    const id = window.setInterval(tick, 5 * 60 * 1000);
+    const vis = () => { if (document.visibilityState === "visible") tick(); };
+    document.addEventListener("visibilitychange", vis);
+    return () => { window.clearInterval(id); document.removeEventListener("visibilitychange", vis); };
+  }, []);
+
   const players = useMemo(() => mergePlayers(rawPlayers, league), [rawPlayers, league]);
   // Caras únicas dentro de la plantilla (se registra antes de pintar a los hijos)
   useMemo(() => registerSquadFaces(players), [players]);
