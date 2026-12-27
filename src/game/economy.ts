@@ -28,6 +28,7 @@ const FACILITY_BASE_COST: Record<string, number> = {
   medical: 800_000,
   analytics: 700_000,
   directors: 1_000_000,
+  pitch: 1_200_000,
 };
 
 /** Capacidad que añade cada nivel de gradas */
@@ -68,6 +69,8 @@ export function facilityBenefit(key: string, level: number): FacilityBenefit {
       return { label: "Reducción de lesiones", current: `-${Math.round(level * 7)}%`, next: `-${Math.round(n * 7)}%` };
     case "analytics":
       return { label: "Precisión del scouting", current: `${Math.min(99, 45 + level * 5)}%`, next: `${Math.min(99, 45 + n * 5)}%` };
+    case "pitch":
+      return { label: "Público extra y césped", current: `+${Math.round((level - 1) * 3.5)}% asistencia · césped ${Math.min(100, 50 + level * 5)}`, next: `+${Math.round((n - 1) * 3.5)}% asistencia · césped ${Math.min(100, 50 + n * 5)}` };
     case "directors":
       return { label: "Formación del cuerpo técnico", current: `+${Math.round(level * 4)}% por temporada`, next: `+${Math.round(n * 4)}%` };
     default:
@@ -148,7 +151,8 @@ export function matchdayIncome(club: Club, opts: { rivalRating: number; seed: st
     (club.fanbase.satisfaction / 100) * 0.28 +
     (club.fanbase.loyalty / 100) * 0.18 +
     (opts.rivalRating / 100) * 0.14;
-  const occupancy = Math.max(0.18, Math.min(1, interest * priceEffect * rng.float(0.93, 1.07)));
+  const pitchBoost = 1 + ((club.facilities.pitch?.level ?? 1) - 1) * 0.035;
+  const occupancy = Math.max(0.18, Math.min(1, interest * priceEffect * pitchBoost * rng.float(0.93, 1.07)));
   const attendance = Math.round(club.stadium.capacity * occupancy);
 
   const genShare = club.stadium.seats.general / Math.max(1, club.stadium.capacity);
@@ -289,6 +293,13 @@ export function processEconomy(club: Club, players: Player[], staff: StaffMember
   const last = finances.lastProcessedAt ?? nowMs;
   const completedWorks: EconomyTickResult["completedWorks"] = [];
 
+  /* 0) Migración: instalaciones nuevas que los clubes antiguos todavía no tienen */
+  for (const f of FACILITIES) {
+    if (!next.facilities[f.key]) {
+      next.facilities[f.key] = { key: f.key, level: GAME_CONFIG.facilitiesStart[f.key] ?? 1, maxLevel: f.maxLevel, upgrading: null };
+    }
+  }
+
   /* 1) Obras terminadas */
   for (const f of FACILITIES) {
     const st = next.facilities[f.key];
@@ -296,6 +307,7 @@ export function processEconomy(club: Club, players: Player[], staff: StaffMember
       st.level = Math.min(st.maxLevel, st.upgrading.toLevel);
       st.upgrading = null;
       completedWorks.push({ key: f.key, label: f.label, level: st.level });
+      if (f.key === "pitch") next.stadium.pitchQuality = Math.max(next.stadium.pitchQuality, Math.min(100, 50 + st.level * 5));
       if (f.key === "stands") {
         next.stadium.level = st.level;
         next.stadium.capacity += SEATS_PER_STAND_LEVEL;
@@ -351,8 +363,12 @@ export function processEconomy(club: Club, players: Player[], staff: StaffMember
 
 export function startFacilityUpgrade(club: Club, key: string): { club: Club; error?: string } {
   const next: Club = JSON.parse(JSON.stringify(club));
-  const st = next.facilities[key];
-  if (!st) return { club, error: "Instalación desconocida." };
+  let st = next.facilities[key];
+  if (!st) {
+    const def = FACILITIES.find((f) => f.key === key);
+    if (!def) return { club, error: "Instalación desconocida." };
+    st = next.facilities[key] = { key, level: GAME_CONFIG.facilitiesStart[key] ?? 1, maxLevel: def.maxLevel, upgrading: null };
+  }
   if (st.upgrading) return { club, error: "Ya hay una obra en curso en esta instalación." };
   if (st.level >= st.maxLevel) return { club, error: "Ya está al nivel máximo." };
 

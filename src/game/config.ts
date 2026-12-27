@@ -66,6 +66,7 @@ export const GAME_CONFIG = {
     medical: 1,
     analytics: 1,
     directors: 1,
+    pitch: 1,
   } as Record<string, number>,
 
   economy: {

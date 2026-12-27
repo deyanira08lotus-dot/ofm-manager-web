@@ -33,7 +33,7 @@ import {
   type SponsorOffer,
 } from "@/game/economy";
 import {
-  acceptOffer as mkAcceptOffer, applyRenewal, completeSigning, createMarket, exerciseBuyOption, payReleaseClause, generateIncomingOffers, returnLoans,
+  acceptOffer as mkAcceptOffer, applyRenewal, completeSigning, createMarket, exerciseBuyOption, payReleaseClause, generateIncomingOffers, returnLoans, returnLoansOut,
   listPlayer as mkListPlayer, refreshMarket, rejectOffer as mkRejectOffer, submitBid,
   toggleLoanList as mkToggleLoan, unlistPlayer as mkUnlist,
   type BidInput, type BidResult, type MarketState,
@@ -527,6 +527,31 @@ export function GameProvider({ children }: { children: ReactNode }) {
               newsList = [item, ...newsList];
               backend.addNews(c.id, item).catch(() => {});
             }
+            setRawPlayers([...sorted]);
+            c = { ...c, squadSize: sorted.length };
+            setClub(c);
+            backend.saveClub(c).catch(() => {});
+            setNews(newsList.slice().sort((a, b) => (a.date < b.date ? 1 : -1)));
+          }
+        }
+        /* Tus cedidos vuelven del préstamo, con mejora de nivel */
+        {
+          const out = returnLoansOut(mk, sorted.length);
+          if (out.back.length) {
+            mk = out.market;
+            for (const b of out.back) {
+              sorted.push(b.player);
+              backend.addPlayer(b.player).catch(() => {});
+              const item: NewsItem = {
+                id: uid("news"), clubId: c.id, date: gameNow().toISOString(), category: "mercado",
+                title: `${b.player.name} vuelve de su cesión`,
+                body: `Regresa del ${b.toClub}${b.gain > 0 ? ` y mejoró ${b.gain} puntos de nivel tras jugar minutos` : ""}. Ya está disponible en tu plantilla.`,
+                read: false,
+              };
+              newsList = [item, ...newsList];
+              backend.addNews(c.id, item).catch(() => {});
+            }
+            sorted.sort((a, b) => b.overall - a.overall);
             setRawPlayers([...sorted]);
             c = { ...c, squadSize: sorted.length };
             setClub(c);

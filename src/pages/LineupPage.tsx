@@ -20,6 +20,13 @@ const SLOT_POS: Record<string, Record<string, [number, number]>> = {
   "5-3-2": { GK: [50, 91], LB: [10, 66], CB1: [30, 79], CB2: [50, 82], CB3: [70, 79], RB: [90, 66], CM1: [30, 48], CM2: [50, 54], CM3: [70, 48], ST1: [37, 17], ST2: [63, 17] },
 };
 
+const WANT: Record<string, string[]> = {
+  GK: ["GK"], LB: ["LB", "CB"], RB: ["RB", "CB"], CB1: ["CB"], CB2: ["CB"], CB3: ["CB"],
+  DM: ["DM", "CM"], DM1: ["DM", "CM"], DM2: ["DM", "CM"], CM1: ["CM", "AM"], CM2: ["CM", "DM"], CM3: ["CM"],
+  LM: ["LW", "CM"], RM: ["RW", "CM"], AM: ["AM", "CM"],
+  LW: ["LW", "AM", "ST"], RW: ["RW", "AM", "ST"], ST: ["ST", "AM"], ST1: ["ST"], ST2: ["ST", "AM"],
+};
+
 export default function LineupPage() {
   const { club, players, staff, saveTactics } = useGame();
   const [draft, setDraft] = useState<Tactics | null>(club ? { ...club.tactics } : null);
@@ -102,15 +109,9 @@ export default function LineupPage() {
   const autoFill = () => {
     const used = new Set<string>();
     const lineup: Record<string, string | null> = {};
-    const want: Record<string, string[]> = {
-      GK: ["GK"], LB: ["LB", "CB"], RB: ["RB", "CB"], CB1: ["CB"], CB2: ["CB"], CB3: ["CB"],
-      DM: ["DM", "CM"], DM1: ["DM", "CM"], DM2: ["DM", "CM"], CM1: ["CM", "AM"], CM2: ["CM", "DM"], CM3: ["CM"],
-      LM: ["LW", "CM"], RM: ["RW", "CM"], AM: ["AM", "CM"],
-      LW: ["LW", "AM", "ST"], RW: ["RW", "AM", "ST"], ST: ["ST", "AM"], ST1: ["ST"], ST2: ["ST", "AM"],
-    };
     const fit = players.filter((p) => !p.injury || p.injury.daysOut <= 0);
     for (const slot of slots) {
-      const prefs = want[slot] ?? [];
+      const prefs = WANT[slot] ?? [];
       let best: Player | undefined;
       for (const pref of prefs) {
         best = fit
@@ -123,6 +124,38 @@ export default function LineupPage() {
     }
     const benchIds = fit.filter((p) => !used.has(p.id)).sort((a, b) => b.overall - a.overall).slice(0, 7).map((p) => p.id);
     set({ lineup, bench: benchIds });
+  };
+
+  /* Avisos previos al partido: titulares lesionados o muy cansados + mejor reemplazo */
+  type Risky = { slot: string; p: Player; injured: boolean; repl?: Player };
+  const risky: Risky[] = slots
+    .flatMap((slot): Risky[] => {
+      const p = tactics.lineup[slot] ? byId.get(tactics.lineup[slot]!) : undefined;
+      if (!p) return [];
+      const injured = !!p.injury && p.injury.daysOut > 0;
+      if (!injured && p.fitness >= 55) return [];
+      const inLineup = new Set(Object.values(tactics.lineup));
+      const prefs = WANT[slot] ?? [];
+      const pool = players.filter((x) => !inLineup.has(x.id) && (!x.injury || x.injury.daysOut <= 0) && x.fitness >= 60);
+      const score = (x: Player) => x.overall * (0.75 + x.fitness / 400);
+      let repl: Player | undefined;
+      for (const pref of prefs) {
+        repl = pool.filter((x) => x.position === pref || x.secondaryPositions.includes(pref as never)).sort((a, b) => score(b) - score(a))[0];
+        if (repl) break;
+      }
+      if (!repl) repl = pool.sort((a, b) => score(b) - score(a))[0];
+      return [{ slot, p, injured, repl }];
+    });
+
+  const swapAllRisky = () => {
+    const lineup = { ...tactics.lineup };
+    const taken = new Set(Object.values(lineup));
+    for (const r of risky) {
+      if (!r.repl || taken.has(r.repl.id)) continue;
+      lineup[r.slot] = r.repl.id;
+      taken.add(r.repl.id);
+    }
+    set({ lineup });
   };
 
   const save = async () => {
@@ -147,6 +180,24 @@ export default function LineupPage() {
           <Button onClick={save}>{saved ? <Check size={15} /> : <Save size={15} />} {saved ? "Guardado" : "Guardar"}</Button>
         </div>
       </header>
+
+      {risky.length > 0 && (
+        <div className="space-y-2 rounded-2xl border border-amber-500/30 bg-amber-500/10 p-3">
+          <p className="text-sm font-bold text-amber-200">⚠️ {risky.length} titular{risky.length > 1 ? "es" : ""} en riesgo para el próximo partido</p>
+          {risky.map((r) => (
+            <div key={r.slot} className="flex flex-wrap items-center gap-2 rounded-xl bg-black/20 p-2 text-xs">
+              <div className="min-w-0 flex-1">
+                <p className="break-words font-semibold text-white/80">{r.p.name}</p>
+                <p className="text-amber-200/80">{r.injured ? `Lesionado (${r.p.injury?.name ?? "lesión"})` : `Cansado: físico ${Math.round(r.p.fitness)}%`}</p>
+                {r.repl && <p className="text-white/50">Mejor reemplazo: {r.repl.name} · nivel {Math.round(r.repl.overall)} · físico {Math.round(r.repl.fitness)}%</p>}
+              </div>
+              {r.repl && <Button size="sm" onClick={() => assign(r.slot, r.repl!.id)}>Cambiar</Button>}
+            </div>
+          ))}
+          {risky.some((r) => r.repl) && <Button size="sm" variant="outline" onClick={swapAllRisky}>Cambiar a todos</Button>}
+          <p className="text-[11px] text-white/40">Recuerda tocar Guardar después de cambiar.</p>
+        </div>
+      )}
 
       <div className="grid gap-5 xl:grid-cols-[1.3fr_1fr]">
         {/* Campo */}

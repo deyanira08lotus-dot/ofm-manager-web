@@ -516,6 +516,19 @@ export default function LiveMatchPage() {
 
           <Card title="Instrucciones desde el banquillo" subtitle={`${adjLeft} ajuste(s) restante(s)`}>
             <div className="space-y-3">
+              <div className="grid grid-cols-3 gap-2">
+                {([
+                  ["🔥 Atacar", { mentality: "Muy ofensiva", pressing: 80, tempo: 75, width: 65 }],
+                  ["⚖️ Normal", { mentality: "Equilibrada", pressing: 50, tempo: 50, width: 50 }],
+                  ["🛡️ Cerrar", { mentality: "Muy defensiva", pressing: 30, tempo: 30, width: 40 }],
+                ] as [string, Partial<Tactics>][]).map(([label, patch]) => (
+                  <button key={label} disabled={liveMatch.finished || adjLeft <= 0} onClick={() => doTactic(patch)}
+                          className="rounded-xl border border-white/10 bg-white/5 px-1 py-2 text-xs font-bold hover:bg-white/10 disabled:opacity-40">
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <p className="-mt-1 text-[10px] text-white/35">Un plan completo cuenta como un solo ajuste.</p>
               <Select label="Mentalidad" value={tactics.mentality} disabled={liveMatch.finished || adjLeft <= 0}
                       onChange={(e) => doTactic({ mentality: e.target.value as Tactics["mentality"] })}>
                 {["Muy defensiva", "Defensiva", "Equilibrada", "Ofensiva", "Muy ofensiva"].map((m) => <option key={m}>{m}</option>)}

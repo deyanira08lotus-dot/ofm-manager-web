@@ -871,6 +871,7 @@ export function adjustTactics(state: LiveMatchState, patch: Partial<Tactics>, fo
   if (next.adjBy) next.adjBy[side]++;
 
   const label =
+    Object.keys(patch).length > 1 ? (patch.mentality ? `Plan táctico: ${patch.mentality}` : "Cambio de plan táctico") :
     patch.mentality ? `Mentalidad: ${patch.mentality}` :
     patch.pressing !== undefined ? `Presión ajustada a ${patch.pressing}` :
     patch.tempo !== undefined ? `Ritmo ajustado a ${patch.tempo}` :

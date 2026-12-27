@@ -13,7 +13,7 @@ import type { Club, Player, PositionCode } from "@/types";
 import { COUNTRIES } from "./data/countries";
 import { PERSONALITIES, POSITION_MAP } from "./data/traits";
 import { Rng, uid } from "./rng";
-import { generatePlayer, marketValue } from "./players";
+import { generatePlayer, marketValue, overallFor } from "./players";
 import { addDays, addYears, gameNow } from "./time";
 
 /* ------------------------------------------------------------------ */
@@ -85,6 +85,15 @@ export interface LoanDeal {
   buyOption?: number;
 }
 
+/** Jugador tuyo cedido a otro club: sale de la plantilla y vuelve al terminar */
+export interface LoanOutDeal {
+  player: Player;
+  toClub: string;
+  wageShare: number;
+  returnsAt: string;
+  fee: number;
+}
+
 export interface MarketState {
   id: string;
   ownerUid: string;
@@ -96,6 +105,8 @@ export interface MarketState {
   incomingOffers: IncomingOffer[];
   negotiations: Record<string, Negotiation>;
   loansIn: LoanDeal[];
+  /** Tus jugadores cedidos (puede faltar en datos antiguos) */
+  loansOut?: LoanOutDeal[];
   history: TransferRecord[];
   updatedAt: number;
 }
@@ -221,6 +232,7 @@ export function createMarket(club: Club): MarketState {
     incomingOffers: [],
     negotiations: {},
     loansIn: [],
+    loansOut: [],
     history: [],
     updatedAt: Date.now(),
   };
@@ -252,6 +264,57 @@ export function refreshMarket(market: MarketState, club: Club): MarketState {
     next = { ...next, incomingOffers: validOffers };
   }
   return next;
+}
+
+/** Mejora de un jugador tras jugar cedido: los jóvenes ganan más minutos y más nivel */
+export function developLoanedPlayer(p: Player, loanSeed: string): { player: Player; gain: number } {
+  const rng = new Rng(`loanDev:${loanSeed}:${p.id}`);
+  const points = p.age <= 23 ? rng.int(4, 7) : p.age <= 28 ? rng.int(2, 4) : rng.int(0, 2);
+  if (points === 0 || p.potential - p.overall < 0.5) return { player: p, gain: 0 };
+  const keys = (p.position === "GK"
+    ? ["reflexes", "handling", "aerialReach", "oneOnOne", "kicking"]
+    : ["pace", "acceleration", "dribbling", "finishing", "passing", "heading", "jumping", "stamina"]) as (keyof Player["attributes"])[];
+  const attrs = { ...p.attributes };
+  for (let i = 0; i < points; i++) {
+    const k = keys[rng.int(0, keys.length - 1)];
+    if (attrs[k] < 99) attrs[k] = attrs[k] + 1;
+  }
+  const overall = Math.min(p.potential, Math.round(overallFor(p.position, attrs) * 10) / 10);
+  const newOverall = Math.max(p.overall, overall);
+  const value = marketValue(newOverall, p.potential, p.age, p.reputation);
+  return {
+    player: { ...p, attributes: attrs, overall: newOverall, value: Math.max(p.value, value), morale: Math.min(99, p.morale + 5) },
+    gain: Math.round((newOverall - p.overall) * 10) / 10,
+  };
+}
+
+export interface LoanBack { player: Player; toClub: string; gain: number }
+
+/** Tus jugadores cedidos que ya cumplieron el plazo vuelven (si hay sitio en la plantilla) */
+export function returnLoansOut(
+  market: MarketState,
+  squadSize: number,
+  nowMs: number = gameNow().getTime()
+): { market: MarketState; back: LoanBack[] } {
+  const list = market.loansOut ?? [];
+  const due = list.filter((d) => Date.parse(d.returnsAt) <= nowMs);
+  if (!due.length) return { market, back: [] };
+  const back: LoanBack[] = [];
+  const stay: LoanOutDeal[] = [...list];
+  let size = squadSize;
+  for (const d of due) {
+    if (size >= SQUAD_MAX) break; // sin sitio: espera
+    const dev = developLoanedPlayer(d.player, d.returnsAt);
+    const player: Player = {
+      ...dev.player,
+      history: [...dev.player.history, { date: new Date(nowMs).toISOString(), type: "transfer", text: `Vuelve de su cesión en el ${d.toClub}${dev.gain > 0 ? ` (+${dev.gain} de nivel)` : ""}.` }],
+    };
+    back.push({ player, toClub: d.toClub, gain: dev.gain });
+    stay.splice(stay.indexOf(d), 1);
+    size++;
+  }
+  if (!back.length) return { market, back };
+  return { market: { ...market, loansOut: stay, updatedAt: Date.now() }, back };
 }
 
 /** Separa las cesiones recibidas que ya terminaron: esos jugadores vuelven a su club */
@@ -591,7 +654,7 @@ export function acceptOffer(
   if (!offer) return { market, club, soldPlayerId: null, error: "La oferta ha expirado." };
   const player = players.find((p) => p.id === offer.playerId);
   if (!player) return { market, club, soldPlayerId: null, error: "Jugador no encontrado." };
-  if (offer.kind === "transfer" && players.length <= SQUAD_MIN) {
+  if (players.length <= SQUAD_MIN) {
     return { market, club, soldPlayerId: null, error: `No puedes bajar de ${SQUAD_MIN} jugadores.` };
   }
 
@@ -613,7 +676,7 @@ export function acceptOffer(
       : 0;
   nextClub.finances.balance += offer.amount - resaleShare;
   nextClub.finances.transferBudget += Math.round((offer.amount - resaleShare) * 0.7);
-  if (offer.kind === "transfer") nextClub.squadSize = Math.max(0, nextClub.squadSize - 1);
+  nextClub.squadSize = Math.max(0, nextClub.squadSize - 1);
   nextClub.finances.ledger = [
     {
       date: now.toISOString(),
@@ -633,8 +696,13 @@ export function acceptOffer(
   }
   nextClub.updatedAt = Date.now();
 
-  const nextMarket = {
-    ...unlistPlayer(market, player.id),
+  const base = unlistPlayer(market, player.id);
+  const nextMarket: MarketState = {
+    ...base,
+    loansOut:
+      offer.kind === "loan"
+        ? [...(market.loansOut ?? []), { player, toClub: offer.buyerName, wageShare: offer.wageShare ?? 50, returnsAt: addDays(now, 180).toISOString(), fee: offer.amount }]
+        : market.loansOut,
     history: [record, ...market.history].slice(0, 60),
     updatedAt: Date.now(),
   };
@@ -642,7 +710,7 @@ export function acceptOffer(
   return {
     market: nextMarket,
     club: nextClub,
-    soldPlayerId: offer.kind === "transfer" ? player.id : null,
+    soldPlayerId: player.id,
     record,
   };
 }

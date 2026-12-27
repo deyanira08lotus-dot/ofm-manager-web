@@ -299,6 +299,24 @@ export default function MarketPage() {
       )}
 
       {/* ------------------------- OFERTAS ------------------------- */}
+      {tab === "ofertas" && (market.loansOut ?? []).length > 0 && (
+        <div className="mb-4 space-y-2">
+          <p className="text-[11px] font-bold uppercase tracking-wider text-white/40">Tus jugadores cedidos</p>
+          {(market.loansOut ?? []).map((d) => (
+            <Card key={d.player.id}>
+              <div className="flex flex-wrap items-center gap-3">
+                <Rating value={d.player.overall} size="lg" />
+                <div className="min-w-0 flex-1">
+                  <p className="truncate font-semibold">{d.player.name}</p>
+                  <p className="text-xs text-white/45">Cedido al {d.toClub} · vuelve el {formatGameDate(d.returnsAt)}</p>
+                </div>
+                <span className="text-[11px] text-emerald-300">Volverá con más nivel</span>
+              </div>
+            </Card>
+          ))}
+        </div>
+      )}
+
       {tab === "ofertas" && market.loansIn.length > 0 && (
         <div className="mb-4 space-y-2">
           <p className="text-[11px] font-bold uppercase tracking-wider text-white/40">Cesiones recibidas</p>

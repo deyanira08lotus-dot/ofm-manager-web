@@ -150,6 +150,7 @@ export const FACILITIES = [
   { key: "academy", label: "Academia de jugadores", icon: "🎓", desc: "Mejores canteranos cada mes y mejores potenciales.", maxLevel: 10 },
   { key: "medical", label: "Centro médico", icon: "🩺", desc: "Menos lesiones y recuperación más rápida.", maxLevel: 10 },
   { key: "analytics", label: "Centro de análisis", icon: "📊", desc: "Mejor scouting, informes de rival y precisión de datos.", maxLevel: 10 },
+  { key: "pitch", label: "Césped e iluminación", icon: "💡", desc: "Mejor campo y ambiente: más público en cada partido y mejor calidad del césped.", maxLevel: 10 },
   { key: "directors", label: "Centro de formación de directores", icon: "🧠", desc: "Permite mejorar y formar al cuerpo técnico.", maxLevel: 10 },
 ] as const;
 
