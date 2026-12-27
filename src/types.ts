@@ -204,6 +204,16 @@ export interface SponsorGoal {
   completed: number;
 }
 
+export interface WeeklyChallenge {
+  week: string;
+  kind: "wins" | "goals" | "points" | "play";
+  label: string;
+  target: number;
+  reward: number;
+  base: number;
+  claimed: boolean;
+}
+
 export interface Fanbase {
   followers: number;
   loyalty: number;       // 0-100
@@ -255,6 +265,8 @@ export interface Club {
   rules?: TacticRule[];
   /** Misiones de bienvenida: premios ya cobrados y si se ocultó la tarjeta */
   welcome?: { claimed: string[]; dismissed?: boolean };
+  /** Reto semanal vigente */
+  challenge?: WeeklyChallenge;
   id: string;
   ownerUid: string;
   managerName: string;

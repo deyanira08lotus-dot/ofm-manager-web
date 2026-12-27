@@ -4,6 +4,7 @@
  * liga (FASE 2), partidos y acciones del juego.
  * Cachea en memoria para reducir lecturas de Firestore.
  */
+import { ensureChallenge, claimChallenge } from "@/game/challenges";
 import {
   createContext, useCallback, useContext, useEffect, useMemo, useRef, useState,
   type ReactNode,
@@ -149,6 +150,8 @@ interface GameState {
   signPlayer(listingId: string, viaClause?: boolean): Promise<string | null>;
   /* Misiones diarias */
   refreshMissions(): Promise<void>;
+  refreshChallenge(): Promise<void>;
+  claimWeeklyChallenge(): Promise<{ error: string | null; reward: number }>;
   claimDailyMission(id: string): Promise<{ error: string | null; reward: number; bonus: number }>;
   /** Desafía a otro manager (por su uid) a un amistoso en vivo */
   challengeManagerByUid(uid: string): Promise<string | null>;
@@ -1423,6 +1426,24 @@ export function GameProvider({ children }: { children: ReactNode }) {
         const next = { ...club, missions, updatedAt: Date.now() };
         setClub(next);
         await backend.saveClub(next).catch(() => {});
+      },
+
+      async refreshChallenge() {
+        if (!club) return;
+        const { challenge, changed } = ensureChallenge(club);
+        if (!changed) return;
+        const next = { ...club, challenge, updatedAt: Date.now() };
+        setClub(next);
+        await backend.saveClub(next).catch(() => {});
+      },
+
+      async claimWeeklyChallenge() {
+        if (!club) return { error: "Sin club", reward: 0 };
+        const res = claimChallenge(club);
+        if (res.error) return { error: res.error, reward: 0 };
+        setClub(res.club);
+        await backend.saveClub(res.club).catch(() => {});
+        return { error: null, reward: res.reward };
       },
 
       async claimDailyMission(id) {

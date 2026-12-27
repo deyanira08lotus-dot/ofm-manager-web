@@ -2,6 +2,7 @@
  * src/pages/MarketPage.tsx — Mercado de fichajes (FASE 4).
  * Escaparate con búsqueda avanzada, negociación, ventas, cesiones y renovaciones.
  */
+import { isWinterWindow } from "@/game/market";
 import { useEffect, useMemo, useState } from "react";
 import {
   ArrowRightLeft, Check, Filter, Handshake, Inbox, Loader2, Search, SlidersHorizontal, Tag, TrendingUp, X,
@@ -177,6 +178,10 @@ export default function MarketPage() {
       )}
 
       {/* ------------------------- BUSCAR ------------------------- */}
+      {isWinterWindow() && (
+        <p className="rounded-xl border border-sky-500/30 bg-sky-500/10 px-4 py-2.5 text-sm text-sky-700">❄️ <b>Mercado de invierno abierto</b>: hay más jugadores en el escaparate y los traspasos salen un 12% más baratos. Se cierra a fin de enero.</p>
+      )}
+
       {tab === "buscar" && (
         <>
           <Card>

@@ -126,6 +126,12 @@ const LISTINGS_PER_PERIOD = 64;
 const CLUB_A = ["Atlético", "Real", "Sporting", "Unión", "Racing", "Deportivo", "Club", "FC", "Olímpico", "Nacional", "Estrella", "Provincial"];
 const CLUB_B = ["Valmar", "Ríos", "Aurora", "Montenegro", "Bahía", "Ferrolán", "Nordeste", "Castilar", "Verdal", "Oriente", "Peñalba", "Alborada", "Ribalta", "Monteverde", "Costa Azul", "Sanvedra", "Trelles", "Ambrona"];
 
+/** Mercado de invierno: del 15 de diciembre al 31 de enero (tiempo de juego) */
+export function isWinterWindow(now: Date = gameNow()): boolean {
+  const m = now.getUTCMonth(), d = now.getUTCDate();
+  return (m === 11 && d >= 15) || m === 0;
+}
+
 export function marketPeriod(now: Date = gameNow()): number {
   return Math.floor(now.getTime() / (MARKET_PERIOD_DAYS * 86400000));
 }
@@ -160,7 +166,8 @@ export function generateListings(params: {
   const out: Listing[] = [];
   const positions: PositionCode[] = ["GK", "GK", "CB", "CB", "CB", "LB", "RB", "DM", "DM", "CM", "CM", "CM", "AM", "LW", "RW", "ST", "ST", "ST"];
 
-  for (let i = 0; i < LISTINGS_PER_PERIOD; i++) {
+  const winter = isWinterWindow();
+  for (let i = 0; i < LISTINGS_PER_PERIOD + (winter ? 8 : 0); i++) {
     const kind: ListingKind = rng.weighted([
       ["transfer", 62],
       ["loan", 20],
@@ -204,7 +211,7 @@ export function generateListings(params: {
       player,
       kind,
       sellerName: kind === "free" ? "Agente libre" : `${rng.pick(CLUB_A)} ${rng.pick(CLUB_B)}`,
-      askingPrice: askingPriceFor(player, kind, rng),
+      askingPrice: Math.round((askingPriceFor(player, kind, rng) * (winter && kind === "transfer" ? 0.88 : 1)) / 5000) * 5000,
       wageDemand: wageDemandFor(player, rng),
       contractYears: rng.int(2, 5),
       interest,

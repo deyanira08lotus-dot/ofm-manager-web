@@ -5,16 +5,17 @@ import { useEffect, useState } from "react";
 import { Check, Gift, Target } from "lucide-react";
 import { Bar, Button, Card } from "@/components/ui";
 import { useGame } from "@/state/GameContext";
+import { challengeProgress } from "@/game/challenges";
 import { DAY_BONUS, missionProgress } from "@/game/missions";
 import { money } from "@/game/format";
 import { feedback } from "@/lib/sfx";
 
 export default function MissionsPage() {
-  const { club, market, refreshMissions, claimDailyMission } = useGame();
+  const { club, market, refreshMissions, claimDailyMission, refreshChallenge, claimWeeklyChallenge } = useGame();
   const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
 
-  useEffect(() => { void refreshMissions(); }, [refreshMissions, club?.id]);
+  useEffect(() => { void refreshMissions(); void refreshChallenge(); }, [refreshMissions, refreshChallenge, club?.id]);
 
   if (!club) return null;
   const ms = club.missions;
@@ -39,6 +40,32 @@ export default function MissionsPage() {
       {msg && (
         <p className={`rounded-xl border px-4 py-2.5 text-sm ${msg.ok ? "border-turf-500/40 bg-turf-500/10 text-turf-300" : "border-rose-500/30 bg-rose-500/10 text-rose-300"}`}>{msg.text}</p>
       )}
+
+      {club.challenge && (() => {
+        const c = club.challenge!;
+        const prog = challengeProgress(c, club);
+        const done = prog >= c.target;
+        return (
+          <Card className="border-amber-500/30 bg-amber-500/8">
+            <p className="text-[10px] font-bold uppercase tracking-widest text-amber-600">🏁 Reto semanal</p>
+            <p className="mt-1 font-bold">{c.label}</p>
+            <div className="mt-2 flex items-center gap-2">
+              <Bar value={(prog / c.target) * 100} className="flex-1" />
+              <span className="text-xs tabular-nums text-white/55">{prog}/{c.target}</span>
+            </div>
+            <div className="mt-2 flex items-center justify-between">
+              <span className="text-sm font-black text-emerald-300">+{money(c.reward)}</span>
+              {c.claimed ? <span className="text-[11px] text-white/40">✅ Cobrado</span> : (
+                <Button size="sm" disabled={!done} onClick={async () => {
+                  const r = await claimWeeklyChallenge();
+                  if (r.error) setMsg({ text: r.error, ok: false }); else { feedback.coin(); setMsg({ text: `+${money(r.reward)} por el reto semanal`, ok: true }); }
+                }}><Gift size={13} /> {done ? "Cobrar" : "En curso"}</Button>
+              )}
+            </div>
+            <p className="mt-2 text-[11px] text-white/40">El reto cambia cada semana y es el mismo para todos los managers.</p>
+          </Card>
+        );
+      })()}
 
       {!ms ? (
         <p className="text-sm text-white/40">Preparando tus misiones…</p>
