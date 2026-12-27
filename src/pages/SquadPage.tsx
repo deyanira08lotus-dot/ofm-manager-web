@@ -13,6 +13,7 @@ import { GROUP_COLORS, POSITION_MAP } from "@/game/data/traits";
 import { navigate } from "@/lib/router";
 import { gameNow } from "@/game/time";
 import { loanProgress } from "@/game/market";
+import { availability } from "@/lib/status";
 import type { Player } from "@/types";
 
 type SortKey = "overall" | "potential" | "age" | "value" | "wage" | "form" | "morale" | "name";
@@ -72,15 +73,15 @@ export default function SquadPage() {
   return (
     <div className="space-y-4">
       {(hurt.length > 0 || tired.length > 0) && (
-        <Card title={`🚑 Enfermería · ${hurt.length} lesionado${hurt.length === 1 ? "" : "s"}`} subtitle="Los lesionados no entran en el once; los cansados rinden menos">
+        <Card title={`🚑 Enfermería y sanciones · ${hurt.length}`} subtitle="Lesionados y suspendidos no entran en el once; los cansados rinden menos">
           <div className="space-y-1.5">
             {hurt.map((p) => (
               <button key={p.id} onClick={() => navigate(`/jugador/${p.id}`)} className="flex w-full items-center justify-between gap-2 rounded-xl border border-rose-500/25 bg-rose-500/8 px-3 py-2 text-left">
                 <span className="min-w-0">
                   <span className="block truncate text-sm font-semibold">{p.name}</span>
-                  <span className="block text-[11px] text-white/50">{p.injury!.name} · vuelve en {p.injury!.daysOut} días de juego ({recov(p.injury!.daysOut)})</span>
+                  <span className="block text-[11px] text-white/50">{availability(p)!.long} · vuelve en {p.injury!.daysOut} días de juego ({recov(p.injury!.daysOut)})</span>
                 </span>
-                <span className="shrink-0 text-lg">🩹</span>
+                <span className="shrink-0 text-lg">{availability(p)!.icon}</span>
               </button>
             ))}
             {tired.length > 0 && (
@@ -195,6 +196,7 @@ export default function SquadPage() {
                       <PlayerAvatar seed={p.seed} nationality={p.nationality} age={p.age} clubColors={club?.colors} size={30} className="rounded-lg shrink-0" />
                       <span>{countryFlag(p.nationality)}</span>
                       <span className="font-medium">{p.name}</span>
+                      {availability(p) && <span className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${availability(p)!.kind === "suspended" ? "bg-rose-600 text-[#fff]" : "bg-rose-500/20 text-rose-300"}`}>{availability(p)!.icon} {availability(p)!.short}</span>}
                       {p.squadRole === "Estrella" && <span className="text-[10px] text-amber-300">★</span>}
                     </div>
                   </td>
@@ -237,6 +239,11 @@ export default function SquadPage() {
                   <span className="whitespace-nowrap">{p.age} años</span>
                   <span className="min-w-0 break-words">{p.playStyle}</span>
                 </div>
+                {availability(p) && (
+                  <p className={`mt-1.5 inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-bold ${availability(p)!.kind === "suspended" ? "bg-rose-600 text-[#fff]" : "bg-rose-500/20 text-rose-300"}`}>
+                    {availability(p)!.icon} {availability(p)!.short} · {availability(p)!.days} días de juego
+                  </p>
+                )}
               </div>
               <button onClick={(e) => { e.stopPropagation(); setStatsOf(p); }}
                       className="shrink-0 rounded-lg p-1.5 text-white/50 hover:bg-white/10 hover:text-white" title="Ver estadísticas">

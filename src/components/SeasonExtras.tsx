@@ -1,7 +1,7 @@
 /**
  * src/components/SeasonExtras.tsx — Gala de premios, Salón de leyendas y Documental de la temporada.
  */
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Card } from "@/components/ui";
 import type { Club, Player } from "@/types";
 import type { SeasonSummary } from "@/game/season";
@@ -93,6 +93,41 @@ export function DocumentaryCard({ club, seasons }: { club: Club; seasons: Season
       </div>
       <button onClick={async () => { if (await shareText(text)) { setShared(true); setTimeout(() => setShared(false), 2500); } }}
               className="mt-3 w-full rounded-xl border border-turf-500/40 bg-turf-500/10 py-2 text-sm font-bold">{shared ? "✅ Listo" : "📤 Compartir documental"}</button>
+    </Card>
+  );
+}
+
+/** Foto de equipo de recuerdo (se dibuja en un canvas y se descarga como imagen) */
+export function TeamPhotoCard({ club, players, title }: { club: Club; players: Player[]; title: string }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  const [url, setUrl] = useState("");
+  useEffect(() => {
+    const c = ref.current; if (!c) return;
+    const W = 800, H = 900; c.width = W; c.height = H;
+    const g = c.getContext("2d"); if (!g) return;
+    const grad = g.createLinearGradient(0, 0, W, H);
+    grad.addColorStop(0, club.colors.primary); grad.addColorStop(1, club.colors.secondary);
+    g.fillStyle = grad; g.fillRect(0, 0, W, H);
+    g.fillStyle = "rgba(0,0,0,0.28)"; g.fillRect(0, 0, W, H);
+    g.fillStyle = "#fff"; g.textAlign = "center";
+    g.font = "90px serif"; g.fillText("🏆", W / 2, 120);
+    g.font = "bold 44px sans-serif"; g.fillText(club.name.toUpperCase(), W / 2, 190);
+    g.font = "28px sans-serif"; g.fillText(title, W / 2, 235);
+    const squad = [...players].filter((p) => p.status === "active").sort((a, b) => b.overall - a.overall).slice(0, 18);
+    const cols = 3, cw = W / cols;
+    squad.forEach((p, i) => {
+      const x = cw * (i % cols) + cw / 2, y = 300 + Math.floor(i / cols) * 90;
+      g.fillStyle = "rgba(255,255,255,0.16)"; g.beginPath(); g.roundRect(x - cw / 2 + 12, y - 36, cw - 24, 74, 14); g.fill();
+      g.fillStyle = "#fff"; g.font = "bold 22px sans-serif"; g.fillText(p.name.length > 20 ? p.name.split(" ").slice(-1)[0] : p.name, x, y - 4);
+      g.font = "18px sans-serif"; g.fillStyle = "rgba(255,255,255,0.8)"; g.fillText(`${p.position} · ${Math.round(p.overall)}`, x, y + 24);
+    });
+    g.fillStyle = "rgba(255,255,255,0.7)"; g.font = "20px sans-serif"; g.fillText("Gestor Pro · foto de recuerdo", W / 2, H - 24);
+    try { setUrl(c.toDataURL("image/png")); } catch { /* sin canvas */ }
+  }, [club, players, title]);
+  return (
+    <Card title="📸 Foto del título" subtitle="Recuerdo de tu plantilla campeona">
+      <canvas ref={ref} className="w-full rounded-xl" style={{ aspectRatio: "800 / 900" }} />
+      {url && <a href={url} download={`foto-${club.shortName}.png`} className="mt-3 block rounded-xl border border-turf-500/40 bg-turf-500/10 py-2 text-center text-sm font-bold">⬇️ Guardar imagen</a>}
     </Card>
   );
 }

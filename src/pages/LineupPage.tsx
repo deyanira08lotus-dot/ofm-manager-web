@@ -8,6 +8,7 @@ import { WANT, ABSENT_LABEL, DEFAULT_ABSENT_PLAN, PRESET_PATCH, RULE_COND_LABEL,
 import { useGame } from "@/state/GameContext";
 import { LINEUP_MODES, quickLineup, recommendMode, type LineupMode } from "@/game/autolineup";
 import { rivalStyleOf } from "@/game/rivals";
+import { availability } from "@/lib/status";
 import { assistantTips } from "@/game/assistant";
 import { weatherFor } from "@/game/weather";
 import { nextWorldFixture, worldMember } from "@/game/multiplayer";
@@ -281,7 +282,7 @@ export default function LineupPage() {
                     <p className="truncate rounded bg-[rgba(6,42,28,0.72)] px-1 text-[10px] font-medium text-[#fff]">
                       {p ? p.name.split(" ").slice(-1)[0] : slot}
                     </p>
-                    {p?.injury && <p className="rounded text-[9px] font-semibold text-[#fecdd3]">{p.injury.name.startsWith("Sanción") ? "sancionado" : "lesionado"}</p>}
+                    {p && availability(p) && <p className="rounded bg-[rgba(190,18,60,0.9)] px-1 text-[9px] font-bold text-[#fff]">{availability(p)!.icon} {availability(p)!.kind === "suspended" ? "suspendido" : "lesionado"}</p>}
                       {p && !p.injury && (
                         <p className="rounded text-[9px] font-semibold" style={{ color: p.fitness >= 70 ? "#86efac" : p.fitness >= 40 ? "#fde68a" : "#fca5a5" }}>
                           Físico {Math.round(p.fitness)}%
@@ -455,7 +456,7 @@ export default function LineupPage() {
                               </p>
                             </div>
                           </button>
-                          {p.injury ? <Badge className="border-rose-500/40 bg-rose-500/15 text-rose-300">{p.injury.name.startsWith("Sanción") ? "Sanción" : "Lesión"}</Badge> : inLineup ? <Check size={15} className="text-turf-400" /> : null}
+                          {availability(p) ? <Badge className={availability(p)!.kind === "suspended" ? "border-rose-600 bg-rose-600 text-[#fff]" : "border-rose-500/40 bg-rose-500/15 text-rose-300"}>{availability(p)!.icon} {availability(p)!.kind === "suspended" ? "Suspendido" : "Lesión"}</Badge> : inLineup ? <Check size={15} className="text-turf-400" /> : null}
                           <button
                             onClick={(e) => { e.stopPropagation(); setCompareId(compareId === p.id ? null : p.id); }}
                             className="rounded-lg p-1.5 text-white/40 hover:bg-white/10 hover:text-white"

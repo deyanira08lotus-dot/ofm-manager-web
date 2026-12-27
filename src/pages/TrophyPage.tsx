@@ -6,7 +6,7 @@ import { Trophy } from "lucide-react";
 import { Card, EmptyState } from "@/components/ui";
 import { useGame } from "@/state/GameContext";
 import { money } from "@/game/format";
-import { GalaCard, LegendsCard, DocumentaryCard } from "@/components/SeasonExtras";
+import { GalaCard, LegendsCard, DocumentaryCard, TeamPhotoCard } from "@/components/SeasonExtras";
 
 export default function TrophyPage() {
   const { club, seasonHistory: history, competitions, matches, players } = useGame();
@@ -91,6 +91,7 @@ export default function TrophyPage() {
         </Card>
       )}
 
+      {total > 0 && <TeamPhotoCard club={club} players={players} title={leagues[0] ? `Campeones de liga · ${leagues[0].seasonId}` : `Campeones · ${cups[0]?.competition ?? "copa"}`} />}
       <GalaCard seasons={seasons} />
       <DocumentaryCard club={club} seasons={seasons} />
       <LegendsCard players={players} seasons={seasons} />
