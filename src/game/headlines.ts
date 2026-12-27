@@ -63,6 +63,21 @@ export function buildStories(club: Club, players: Player[], matches: MatchResult
     }
   }
 
+  // 2b. Jugador del mes (últimos 30 días de juego), por goles y figuras del partido
+  {
+    const since = gameNow().getTime() - 30 * 86400000;
+    const pts: Record<string, { g: number; m: number }> = {};
+    for (const m of matches) {
+      if (!m.userSide || Date.parse(m.date) < since) continue;
+      for (const e of m.events) if (e.type === "goal" && e.side === m.userSide && e.playerName) (pts[e.playerName] ??= { g: 0, m: 0 }).g++;
+      if (m.motm && m.motm.side === m.userSide) (pts[m.motm.name] ??= { g: 0, m: 0 }).m++;
+    }
+    const best = Object.entries(pts).sort((a, b) => (b[1].g * 3 + b[1].m * 2) - (a[1].g * 3 + a[1].m * 2))[0];
+    if (best && best[1].g * 3 + best[1].m * 2 >= 4) {
+      out.push({ id: "potm", icon: "🏅", kicker: "Jugador del mes", title: `${best[0]} es el jugador del mes en ${club.shortName}`, body: `${best[1].g} gol${best[1].g === 1 ? "" : "es"} y ${best[1].m} vez${best[1].m === 1 ? "" : "es"} figura del partido en los últimos 30 días de juego.` });
+    }
+  }
+
   // 3. Jugador en forma
   const hot = [...players].filter((p) => p.status === "active").sort((a, b) => b.form - a.form)[0];
   if (hot && hot.form >= 70) {
