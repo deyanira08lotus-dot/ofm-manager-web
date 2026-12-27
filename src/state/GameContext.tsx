@@ -98,7 +98,7 @@ import { SQUAD_MAX } from "@/game/market";
 import { uid, Rng } from "@/game/rng";
 import { GAME_CONFIG } from "@/game/config";
 import { migrateToRealTime } from "@/lib/timeMigration";
-import { gameNow } from "@/game/time";
+import { gameNow, seasonIdOf } from "@/game/time";
 import type { Fixture } from "@/game/league";
 import { applyAbsentPlan, PRESET_PATCH } from "@/game/absent";
 import { claimWelcomeStep } from "@/game/welcome";
@@ -911,6 +911,23 @@ export function GameProvider({ children }: { children: ReactNode }) {
   }, [club, scouting, dressingRoom]);
 
   /** Jugadores con condición y estadísticas de la temporada aplicadas */
+  // El calendario de la liga se sortea solo (nadie lo hace a mano): al abrirse una liga nueva arranca sola.
+  useEffect(() => {
+    if (!world || world.status !== "abierta") return;
+    const next = startWorldLeague(world);
+    setWorld(next);
+    backend.saveWorldLeague(next).catch(() => {});
+  }, [world]);
+
+  // Si cambia la temporada real con la app abierta (1 de julio), se recarga para abrir la nueva liga y copas.
+  useEffect(() => {
+    if (!club?.seasonId) return;
+    const id = window.setInterval(() => {
+      if (seasonIdOf() !== club.seasonId) window.location.reload();
+    }, 10 * 60 * 1000);
+    return () => window.clearInterval(id);
+  }, [club?.seasonId]);
+
   // Recuperación física mientras la app sigue abierta (1 día real = 3 de juego).
   // Antes solo se recuperaba al abrir la app, así que con la pestaña abierta los jugadores no descansaban.
   const liveActiveRef = useRef(false);

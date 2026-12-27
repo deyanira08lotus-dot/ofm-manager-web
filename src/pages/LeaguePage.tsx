@@ -45,7 +45,7 @@ type Scorer = {
 export default function LeaguePage() {
   const {
     club, players, world, inWorld, offersIn, offersOut, simulating, matches, rankings,
-    startLiveMatch, startLiveFriendly, liveMatch, kickoffWorld,
+    startLiveMatch, startLiveFriendly, liveMatch,
     makeUserOffer, respondUserOffer, refreshOffers, answerRivalPress,
   } = useGame();
 
@@ -171,7 +171,7 @@ export default function LeaguePage() {
         <StatTile label="Managers reales" value={`${humanCount(world)} / ${world.capacity}`}
                   sub={`${world.capacity - humanCount(world)} plazas con IA`} icon={<Users size={15} />}
                   tone={humanCount(world) > 1 ? "good" : "default"} />
-        <StatTile label="Estado" value={world.status === "abierta" ? "Inscripciones" : world.status === "en_juego" ? "En juego" : "Finalizada"}
+        <StatTile label="Estado" value={world.status === "abierta" ? "Sorteando…" : world.status === "en_juego" ? "En juego" : "Finalizada"}
                   sub={world.status === "en_juego" ? `Jornada ${world.round}` : `Temporada ${world.seasonId}`} />
         <StatTile label="Ofertas pendientes" value={pendingIn.length} sub={`${offersOut.length} enviada(s)`}
                   icon={<Inbox size={15} />} tone={pendingIn.length ? "warn" : "default"} />
@@ -203,9 +203,7 @@ export default function LeaguePage() {
               <Swords size={15} /> Amistoso en directo
             </Button>
             {world.status === "abierta" && (
-              <Button variant="outline" disabled={busy === "kick"} onClick={() => run("kick", kickoffWorld, "Calendario sorteado: ¡que empiece la Liga Mundial!")}>
-                {busy === "kick" ? <Loader2 size={15} className="animate-spin" /> : <Play size={15} />} Sortear calendario
-              </Button>
+              <p className="flex items-center gap-2 rounded-xl bg-white/6 px-3 py-2 text-xs text-white/60"><Loader2 size={13} className="animate-spin" /> El calendario se sortea automáticamente…</p>
             )}
             {liveMatch && !liveMatch.finished && liveMatch.fixtureId ? (
               <Button onClick={() => navigate("/directo")} size="lg">
