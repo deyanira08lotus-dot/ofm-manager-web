@@ -49,7 +49,7 @@ export default function MarketPage() {
   const [swapId, setSwapId] = useState("");
   const [agentId, setAgentId] = useState<"" | "duro" | "flexible" | "amigo">("");
 
-  const [tab, setTab] = useState<"buscar" | "favoritos" | "ofertas" | "rumores" | "vender" | "historial">("buscar");
+  const [tab, setTab] = useState<"buscar" | "favoritos" | "contratos" | "ofertas" | "rumores" | "vender" | "historial">("buscar");
   const [f, setF] = useState<MarketFilters>(DEFAULT_FILTERS);
   const [showFilters, setShowFilters] = useState(false);
   const [target, setTarget] = useState<Listing | null>(null);
@@ -162,6 +162,7 @@ export default function MarketPage() {
         {([
           ["buscar", `Buscar (${listings.length})`],
           ["favoritos", `⭐ Favoritos (${(club.favorites ?? []).length})`],
+          ["contratos", "📝 Contratos"],
           ["ofertas", `Ofertas (${market.incomingOffers.length})`],
           ["rumores", `Rumores (${(club?.board.rumors ?? []).filter((r) => r.status === "abierto").length})`],
           ["vender", "Mi plantilla"],
@@ -357,6 +358,31 @@ export default function MarketPage() {
           </div>
         )
       )}
+
+      {tab === "contratos" && (() => {
+        const now = Date.now();
+        const rows = players
+          .map((p) => ({ p, days: Math.round((Date.parse(p.contract.expires) - now) / 86400000) }))
+          .sort((a, b) => a.days - b.days);
+        return (
+          <Card title="Contratos de la plantilla" subtitle="Ordenados por quién vence primero">
+            <div className="space-y-1.5">
+              {rows.map(({ p, days }) => (
+                <div key={p.id} className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2 ${
+                  days <= 45 ? "border-rose-500/30 bg-rose-500/8" : days <= 150 ? "border-amber-500/30 bg-amber-500/8" : "border-white/8 bg-white/4"}`}>
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-semibold">{p.name} <span className="text-white/40">· {Math.round(p.overall)}</span></p>
+                    <p className="text-[11px] text-white/50">
+                      {days <= 0 ? "¡Contrato vencido!" : `Quedan ${days} días`} · ficha {money(p.contract.wage)}
+                    </p>
+                  </div>
+                  <Button size="sm" variant={days <= 150 ? "primary" : "ghost"} onClick={() => setRenewTarget(p.id)}>Renovar</Button>
+                </div>
+              ))}
+            </div>
+          </Card>
+        );
+      })()}
 
       {/* ------------------------- OFERTAS ------------------------- */}
       {tab === "ofertas" && (market.loansOut ?? []).length > 0 && (
