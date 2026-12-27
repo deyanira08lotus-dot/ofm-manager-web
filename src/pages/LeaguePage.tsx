@@ -21,10 +21,13 @@ import type { Player } from "@/types";
 import { navigate } from "@/lib/router";
 import { rivalStyleOf, coachNameOf, coachQuote } from "@/game/rivals";
 import { weatherFor } from "@/game/weather";
+import { LiveRoundCard, LeagueChatCard } from "@/components/LeagueLive";
 import { teamOfRound } from "@/game/roundReport";
 import { PARACHUTE, PROMOTION_BONUS, zoneOf } from "@/game/season";
 
 const TABS = [
+  { key: "envivo", label: "En vivo", icon: <Radio size={15} /> },
+  { key: "chat", label: "Chat", icon: <Send size={15} /> },
   { key: "clasificacion", label: "Clasificación", icon: <Trophy size={15} /> },
   { key: "calendario", label: "Calendario", icon: <CalendarDays size={15} /> },
   { key: "resultados", label: "Resultados", icon: <Radio size={15} /> },
@@ -44,7 +47,7 @@ type Scorer = {
 
 export default function LeaguePage() {
   const {
-    club, players, world, inWorld, offersIn, offersOut, simulating, matches, rankings,
+    user, profile, club, players, world, inWorld, offersIn, offersOut, simulating, matches, rankings,
     startLiveMatch, startLiveFriendly, liveMatch,
     makeUserOffer, respondUserOffer, refreshOffers, answerRivalPress,
   } = useGame();
@@ -334,6 +337,11 @@ export default function LeaguePage() {
           </button>
         ))}
       </div>
+
+      {tab === "envivo" && <LiveRoundCard world={world} />}
+      {tab === "chat" && user && (
+        <LeagueChatCard world={world} uid={user.uid} manager={profile?.managerName ?? club.name} club={club.shortName} />
+      )}
 
       {tab === "clasificacion" && (
         <Card dense>

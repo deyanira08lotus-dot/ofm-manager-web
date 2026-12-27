@@ -71,6 +71,16 @@ export interface UserTransferOffer {
   resolvedAt?: number;
 }
 
+/** Mensaje del chat de la liga (muro compartido entre managers) */
+export interface LeagueChatMsg {
+  id: string;
+  uid: string;
+  manager: string;
+  club: string;
+  text: string;
+  at: number;
+}
+
 export const WORLD_CAPACITY = 12;
 
 export function worldLeagueId(country: string, division: number, seasonId = seasonIdOf()): string {

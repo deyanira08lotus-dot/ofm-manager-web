@@ -18,7 +18,7 @@ import type { NationalState } from "@/game/national";
 import type { FameState } from "@/game/fame";
 import type { SeasonHistoryState } from "@/game/season";
 import type { CompetitionsState } from "@/game/cups";
-import type { CupEntrant, FriendlyChallenge, FriendlyRating, LiveChatMsg, LiveSession, ManagerCup, PrivateLeague, PrivateResult, UserTransferOffer, WorldLeague } from "@/game/multiplayer";
+import type { CupEntrant, FriendlyChallenge, FriendlyRating, LeagueChatMsg, LiveChatMsg, LiveSession, ManagerCup, PrivateLeague, PrivateResult, UserTransferOffer, WorldLeague } from "@/game/multiplayer";
 import type { LiveAction } from "@/game/livematch";
 import type { ScoutingState } from "@/game/scouting";
 import type { DressingRoomState } from "@/game/dressingroom";
@@ -105,6 +105,8 @@ export interface Backend {
   getWorldLeague(leagueId: string): Promise<WorldLeague | null>;
   saveWorldLeague(league: WorldLeague): Promise<void>;
   listWorldLeagues(): Promise<WorldLeague[]>;
+  getLeagueChat(leagueId: string): Promise<LeagueChatMsg[]>;
+  postLeagueChat(league: { id: string; country: string; division: number; seasonId: string }, msg: LeagueChatMsg): Promise<void>;
   sendOffer(offer: UserTransferOffer): Promise<void>;
   getOffersFor(uid: string): Promise<UserTransferOffer[]>;
   getOffersFrom(uid: string): Promise<UserTransferOffer[]>;
@@ -503,6 +505,14 @@ const localBackend: Backend = {
     const all = read<Record<string, WorldLeague>>(LS.worlds, {});
     all[league.id] = league;
     write(LS.worlds, all);
+  },
+  async getLeagueChat(leagueId) {
+    return read<Record<string, LeagueChatMsg[]>>("fm.leagueChat", {})[leagueId] ?? [];
+  },
+  async postLeagueChat(league, msg) {
+    const all = read<Record<string, LeagueChatMsg[]>>("fm.leagueChat", {});
+    all[league.id] = [...(all[league.id] ?? []), msg].slice(-50);
+    write("fm.leagueChat", all);
   },
   async listWorldLeagues() {
     return Object.values(read<Record<string, WorldLeague>>(LS.worlds, {}));
@@ -994,6 +1004,33 @@ const firebaseBackend: Backend = {
   async saveWorldLeague(league) {
     const { doc, setDoc } = await import("firebase/firestore");
     await setDoc(doc(fb()!.db, "worldLeagues", league.id), league);
+  },
+  /* Chat de la liga: vive en un documento aparte `<liga>__chat` dentro de worldLeagues
+     (así encaja en las reglas ya publicadas y no hace falta cambiarlas). Sin `updatedAt`,
+     el listado de ligas no lo ve. */
+  async getLeagueChat(leagueId) {
+    const { doc, getDoc } = await import("firebase/firestore");
+    const snap = await getDoc(doc(fb()!.db, "worldLeagues", `${leagueId}__chat`));
+    const chat = snap.exists() ? ((snap.data() as { chat?: LeagueChatMsg[] }).chat ?? []) : [];
+    return [...chat].sort((a, b) => a.at - b.at).slice(-50);
+  },
+  async postLeagueChat(league, msg) {
+    const { doc, getDoc, setDoc, updateDoc, arrayUnion } = await import("firebase/firestore");
+    const ref = doc(fb()!.db, "worldLeagues", `${league.id}__chat`);
+    const snap = await getDoc(ref);
+    if (!snap.exists()) {
+      await setDoc(ref, {
+        id: `${league.id}__chat`, country: league.country, division: league.division, seasonId: league.seasonId,
+        createdAt: Date.now(), status: "abierta", fixtures: [], members: [], capacity: 0, chat: [msg],
+      });
+      return;
+    }
+    const cur = ((snap.data() as { chat?: LeagueChatMsg[] }).chat ?? []);
+    if (cur.length >= 80) {
+      await updateDoc(ref, { chat: [...cur, msg].sort((a, b) => a.at - b.at).slice(-50) });
+    } else {
+      await updateDoc(ref, { chat: arrayUnion(msg) });
+    }
   },
   async listWorldLeagues() {
     const { collection, getDocs, limit, orderBy, query } = await import("firebase/firestore");

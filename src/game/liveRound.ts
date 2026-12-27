@@ -108,3 +108,38 @@ export function liveTable(world: WorldLeague, rows: LiveRoundRow[]): (TableRow &
     .map((r) => ({ ...r, name: worldMember(world, r.clubId)?.name ?? r.clubId }))
     .sort((x, y) => y.points - x.points || (y.gf - y.ga) - (x.gf - x.ga) || y.gf - x.gf);
 }
+
+export interface RoundLiveRow {
+  id: string;
+  homeName: string;
+  awayName: string;
+  hg: number;
+  ag: number;
+  humans: boolean;
+}
+
+/** Jornada que se está jugando ahora (o acaba de terminar) según el reloj real, con marcadores al minuto actual */
+export function currentLiveRound(
+  world: WorldLeague, kickoffOf: (iso: string) => number, scheduledMinute: (k: number, now: number) => number, now: number, graceMs = 20 * 60 * 1000, totalMs = 90 * 4000 + 30000
+): { round: number; minute: number; kickoff: number; rows: RoundLiveRow[]; over: boolean } | null {
+  let best: { round: number; kickoff: number } | null = null;
+  for (const f of world.fixtures) {
+    const k = kickoffOf(f.date);
+    if (k <= now && now < k + totalMs + graceMs && (!best || k > best.kickoff)) best = { round: f.round, kickoff: k };
+  }
+  if (!best) return null;
+  const minute = scheduledMinute(best.kickoff, now);
+  const rows: RoundLiveRow[] = [];
+  for (const f of world.fixtures.filter((x) => x.round === best!.round)) {
+    const h = worldMember(world, f.homeId);
+    const a = worldMember(world, f.awayId);
+    if (!h || !a) continue;
+    const [thg, tag] = f.played ? [f.homeGoals ?? 0, f.awayGoals ?? 0] : quickSim(h.rating, a.rating, `${world.id}:${f.id}`);
+    rows.push({
+      id: f.id, homeName: h.name, awayName: a.name,
+      hg: partial(thg, `${world.id}:${f.id}:h`, minute), ag: partial(tag, `${world.id}:${f.id}:a`, minute),
+      humans: !h.isAi || !a.isAi,
+    });
+  }
+  return { round: best.round, minute, kickoff: best.kickoff, rows, over: now >= best.kickoff + totalMs };
+}
