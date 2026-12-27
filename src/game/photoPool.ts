@@ -108,3 +108,8 @@ export function photoUrl(seed: string, nationality?: string, age?: number): stri
   const idx = assigned.get(seed) ?? photoIndexForSeed(seed, nationality, age);
   return `/faces/face_${String(idx).padStart(3, "0")}.png`;
 }
+
+/** Variante espejo: duplica la variedad aparente entre clubes sin repetir el mismo gesto */
+export function photoMirrored(seed: string): boolean {
+  return hashSeed(`${seed}:mirror`) % 2 === 1;
+}

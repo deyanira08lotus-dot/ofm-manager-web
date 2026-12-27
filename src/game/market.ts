@@ -254,6 +254,26 @@ export function refreshMarket(market: MarketState, club: Club): MarketState {
   return next;
 }
 
+/** Separa las cesiones recibidas que ya terminaron: esos jugadores vuelven a su club */
+export function returnLoans(market: MarketState, nowMs: number = gameNow().getTime()): { market: MarketState; returned: LoanDeal[] } {
+  const returned = market.loansIn.filter((d) => Date.parse(d.returnsAt) <= nowMs);
+  if (!returned.length) return { market, returned };
+  const names = new Set(returned.map((d) => d.playerId));
+  const records: TransferRecord[] = returned.map((d) => ({
+    id: uid("tr"), date: new Date(nowMs).toISOString(), type: "cesion_in" as const,
+    playerName: d.playerName, otherClub: `${d.fromClub} (fin de cesión)`, amount: 0,
+  }));
+  return {
+    market: {
+      ...market,
+      loansIn: market.loansIn.filter((d) => !names.has(d.playerId)),
+      history: [...records, ...market.history].slice(0, 60),
+      updatedAt: Date.now(),
+    },
+    returned,
+  };
+}
+
 /* ------------------------------------------------------------------ */
 /* Negociación de compra                                               */
 /* ------------------------------------------------------------------ */

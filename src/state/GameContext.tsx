@@ -33,7 +33,7 @@ import {
   type SponsorOffer,
 } from "@/game/economy";
 import {
-  acceptOffer as mkAcceptOffer, applyRenewal, completeSigning, createMarket, exerciseBuyOption, payReleaseClause, generateIncomingOffers,
+  acceptOffer as mkAcceptOffer, applyRenewal, completeSigning, createMarket, exerciseBuyOption, payReleaseClause, generateIncomingOffers, returnLoans,
   listPlayer as mkListPlayer, refreshMarket, rejectOffer as mkRejectOffer, submitBid,
   toggleLoanList as mkToggleLoan, unlistPlayer as mkUnlist,
   type BidInput, type BidResult, type MarketState,
@@ -508,6 +508,32 @@ export function GameProvider({ children }: { children: ReactNode }) {
         let mk = await backend.getMarket(c.id);
         if (!mk) mk = createMarket(c);
         else mk = refreshMarket(mk, c);
+        /* Fin de cesión: los jugadores cedidos vuelven a su club */
+        {
+          const back = returnLoans(mk);
+          if (back.returned.length) {
+            mk = back.market;
+            for (const d of back.returned) {
+              const idx = sorted.findIndex((p) => p.id === d.playerId);
+              if (idx < 0) continue;
+              sorted.splice(idx, 1);
+              backend.removePlayer(d.playerId).catch(() => {});
+              const item: NewsItem = {
+                id: uid("news"), clubId: c.id, date: gameNow().toISOString(), category: "mercado",
+                title: `Fin de cesión: ${d.playerName} vuelve al ${d.fromClub}`,
+                body: `Terminó la cesión de ${d.playerName} y regresa a su club de origen. Si necesitas cubrir el puesto, revisa el Mercado.`,
+                read: false,
+              };
+              newsList = [item, ...newsList];
+              backend.addNews(c.id, item).catch(() => {});
+            }
+            setRawPlayers([...sorted]);
+            c = { ...c, squadSize: sorted.length };
+            setClub(c);
+            backend.saveClub(c).catch(() => {});
+            setNews(newsList.slice().sort((a, b) => (a.date < b.date ? 1 : -1)));
+          }
+        }
         mk = generateIncomingOffers(mk, sorted);
         setMarket(mk);
         backend.saveMarket(mk).catch(() => {});

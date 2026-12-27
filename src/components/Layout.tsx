@@ -187,7 +187,7 @@ export function Layout({ children }: { children: ReactNode }) {
             <div className="min-w-0 flex-1">
               <p className="truncate text-sm font-semibold sm:text-base">{club?.name ?? "Fútbol Manager Online"}</p>
               <p className="truncate text-[11px] text-white/40">
-                {formatGameDate(now)} · Temporada {seasonIdOf(now)} · v6
+                {formatGameDate(now)} · Temporada {seasonIdOf(now)} · v7
               </p>
             </div>
             {club && (

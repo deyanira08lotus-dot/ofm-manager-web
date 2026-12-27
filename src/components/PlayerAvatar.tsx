@@ -6,7 +6,7 @@
  */
 import { useMemo, useState } from "react";
 import { generateAppearance, type EyeColor, type FacialHair, type HairStyle } from "@/game/avatar";
-import { photoUrl } from "@/game/photoPool";
+import { photoMirrored, photoUrl } from "@/game/photoPool";
 
 const EYE_COLOR_HEX: Record<EyeColor, string> = {
   brown: "#6b4423",
@@ -140,6 +140,7 @@ export function PlayerAvatar({ seed, nationality, age, size = 44, variant = "fac
         style={{
           width: size,
           height,
+          transform: photoMirrored(seed) ? "scaleX(-1)" : undefined,
           boxShadow: clubColors ? `0 0 0 2px ${clubColors.primary}, 0 0 0 3px rgba(0,0,0,0.35)` : undefined,
         }}
       />
