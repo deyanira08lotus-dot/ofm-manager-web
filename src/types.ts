@@ -217,7 +217,7 @@ export interface Club {
   finances: Finances;
   fanbase: Fanbase;
   tactics: Tactics;
-  board: { confidence: number; objective: string; patience: number; chairman: string };
+  board: { confidence: number; objective: string; patience: number; chairman: string; goals?: BoardGoals; rumors?: Rumor[] };
   training: { intensity: number; focus: string; lastTrainedAt?: number; preseasonSeason?: string };
   squadSize: number;
   seasonId: string;
@@ -225,6 +225,32 @@ export interface Club {
   trophies: { competition: string; season: string }[];
   createdAt: number;
   updatedAt: number;
+}
+
+/** Metas medibles de la directiva para la temporada */
+export interface BoardGoal {
+  id: string;
+  kind: "wins" | "goals" | "unbeaten" | "derby" | "cash";
+  label: string;
+  target: number;
+  progress: number;
+  base?: number;
+  done: boolean;
+  rewardConf: number;
+  bonus: number;
+}
+export interface BoardGoals { season: string; list: BoardGoal[] }
+
+/** Rumor de interés de otro club por un jugador */
+export interface Rumor {
+  id: string;
+  playerId: string;
+  playerName: string;
+  suitor: string;
+  offer: number;
+  date: string;
+  expiresAt: string;
+  status: "abierto" | "intocable" | "escuchado" | "expirado";
 }
 
 export interface UserProfile {

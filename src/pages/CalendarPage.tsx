@@ -46,7 +46,7 @@ export default function CalendarPage() {
   const {
     club, world, competitions, league, playFriendlyMatch, startLiveFriendly, scheduleFriendly, cancelScheduledFriendly, simulating, user,
     challengesIn, challengesOut, sendFriendlyChallenge, respondFriendlyChallenge, startLiveChallenge, refreshChallenges,
-    openSessions, hostOpenPvp, guestJoinPvp, myRating,
+    openSessions, hostOpenPvp, guestJoinPvp, myRating, derbyId,
   } = useGame();
   const humans = useMemo(
     () => (world ? world.members.filter((m) => m.ownerUid && !m.isAi && m.ownerUid !== user?.uid) : []),
@@ -87,8 +87,8 @@ export default function CalendarPage() {
         push(dateKey(f.date), {
           id: f.id,
           date: f.date,
-          label: "Liga",
-          badgeClass: "border-sky-500/40 bg-sky-500/10 text-sky-300",
+          label: opponentId === derbyId ? "🔥 Derbi" : "Liga",
+          badgeClass: opponentId === derbyId ? "border-rose-500/40 bg-rose-500/10 text-rose-300" : "border-sky-500/40 bg-sky-500/10 text-sky-300",
           dotClass: "bg-sky-400",
           opponentName: opponent?.name ?? "Rival desconocido",
           isHome,
@@ -154,7 +154,7 @@ export default function CalendarPage() {
     }
 
     return map;
-  }, [world, competitions, club, league, today]);
+  }, [world, competitions, club, league, today, derbyId]);
 
   if (!club) {
     return (

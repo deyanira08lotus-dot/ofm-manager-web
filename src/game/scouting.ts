@@ -60,6 +60,10 @@ export interface Discovery {
   foundAt: string;
   expiresAt: string;
   signed: boolean;
+  /** Veces que se observó entrenar al jugador (máx. 2): afina el informe */
+  watched?: number;
+  /** Cuota pagada para reservarlo (se descuenta del precio) */
+  reserved?: number;
 }
 
 export interface ScoutingState {
@@ -342,7 +346,8 @@ export function signDiscovery(
   const discovery = state.discoveries.find((d) => d.id === discoveryId);
   if (!discovery) return { state, club, player: null, error: "Ese jugador ya no está disponible." };
   if (squadSize >= maxSquad) return { state, club, player: null, error: `Plantilla llena (máximo ${maxSquad}).` };
-  if (club.finances.balance < discovery.askingPrice) {
+  const due = discovery.askingPrice - (discovery.reserved ?? 0);
+  if (club.finances.balance < due) {
     return { state, club, player: null, error: "Saldo insuficiente para el traspaso." };
   }
 
@@ -365,11 +370,11 @@ export function signDiscovery(
   };
 
   const nextClub: Club = JSON.parse(JSON.stringify(club));
-  nextClub.finances.balance -= discovery.askingPrice;
-  nextClub.finances.transferBudget = Math.max(0, nextClub.finances.transferBudget - discovery.askingPrice);
+  nextClub.finances.balance -= due;
+  nextClub.finances.transferBudget = Math.max(0, nextClub.finances.transferBudget - due);
   nextClub.squadSize = squadSize + 1;
   nextClub.finances.ledger = [
-    { date: now.toISOString(), concept: `Fichaje por scouting: ${player.name}`, amount: discovery.askingPrice, type: "out" as const },
+    { date: now.toISOString(), concept: `Fichaje por scouting: ${player.name}`, amount: due, type: "out" as const },
     ...nextClub.finances.ledger,
   ].slice(0, 40);
   nextClub.updatedAt = Date.now();
@@ -501,4 +506,67 @@ export function comparePlayers(a: Player, b: Player): {
 
 export function positionLabel(p: PositionCode | "any"): string {
   return p === "any" ? "Cualquier posición" : POSITION_MAP[p].label;
+}
+
+
+/* ------------------------------------------------------------------ */
+/* Seguimiento de promesas: observar entrenar y reservar               */
+/* ------------------------------------------------------------------ */
+
+export const MAX_WATCH = 2;
+export const RESERVE_PCT = 0.2;
+export const RESERVE_EXTRA_DAYS = 10;
+
+export function watchCost(d: Discovery): number {
+  return Math.max(5000, Math.round((d.askingPrice * 0.01) / 1000) * 1000);
+}
+export function reserveFee(d: Discovery): number {
+  return Math.round((d.askingPrice * RESERVE_PCT) / 1000) * 1000;
+}
+/** Riesgo de que otro club se lo lleve: le queda poco tiempo y no está reservado */
+export function atRisk(d: Discovery): boolean {
+  return !d.reserved && Date.parse(d.expiresAt) - gameNow().getTime() < 5 * 86400000;
+}
+
+export function watchDiscovery(state: ScoutingState, club: Club, id: string): { state: ScoutingState; club: Club; error?: string } {
+  const d = state.discoveries.find((x) => x.id === id);
+  if (!d) return { state, club, error: "Ese jugador ya no está disponible." };
+  if ((d.watched ?? 0) >= MAX_WATCH) return { state, club, error: "Ya lo observaste el máximo de veces." };
+  const cost = watchCost(d);
+  if (club.finances.balance < cost) return { state, club, error: "Saldo insuficiente para el viaje de observación." };
+  const ov = d.player.overall, pot = d.player.potential;
+  const half = (v: number, lo: number, hi: number) => ({ lo: Math.round(v - (v - lo) * 0.5), hi: Math.round(v + (hi - v) * 0.5) });
+  const a = half(ov, d.report.low, d.report.high);
+  const b = half(pot, d.report.potLow, d.report.potHigh);
+  const report: ScoutReport = {
+    ...d.report,
+    low: Math.min(a.lo, ov), high: Math.max(a.hi, ov),
+    potLow: Math.min(b.lo, pot), potHigh: Math.max(b.hi, pot),
+    confidence: Math.min(98, d.report.confidence + 14),
+  };
+  const nextClub: Club = JSON.parse(JSON.stringify(club));
+  nextClub.finances.balance -= cost;
+  nextClub.finances.ledger = [{ date: gameNow().toISOString(), concept: `Observación de ${d.player.name}`, amount: cost, type: "out" as const }, ...nextClub.finances.ledger].slice(0, 40);
+  nextClub.updatedAt = Date.now();
+  return {
+    state: { ...state, discoveries: state.discoveries.map((x) => (x.id === id ? { ...x, report, watched: (x.watched ?? 0) + 1 } : x)), updatedAt: Date.now() },
+    club: nextClub,
+  };
+}
+
+export function reserveDiscovery(state: ScoutingState, club: Club, id: string): { state: ScoutingState; club: Club; error?: string } {
+  const d = state.discoveries.find((x) => x.id === id);
+  if (!d) return { state, club, error: "Ese jugador ya no está disponible." };
+  if (d.reserved) return { state, club, error: "Ya está reservado." };
+  const fee = reserveFee(d);
+  if (club.finances.balance < fee) return { state, club, error: "Saldo insuficiente para la reserva." };
+  const nextClub: Club = JSON.parse(JSON.stringify(club));
+  nextClub.finances.balance -= fee;
+  nextClub.finances.ledger = [{ date: gameNow().toISOString(), concept: `Reserva de ${d.player.name}`, amount: fee, type: "out" as const }, ...nextClub.finances.ledger].slice(0, 40);
+  nextClub.updatedAt = Date.now();
+  const expires = addDays(new Date(Math.max(Date.parse(d.expiresAt), gameNow().getTime())), RESERVE_EXTRA_DAYS).toISOString();
+  return {
+    state: { ...state, discoveries: state.discoveries.map((x) => (x.id === id ? { ...x, reserved: fee, expiresAt: expires } : x)), updatedAt: Date.now() },
+    club: nextClub,
+  };
 }

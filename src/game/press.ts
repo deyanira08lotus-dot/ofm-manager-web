@@ -39,7 +39,7 @@ export function streakOf(current: MatchResult, previous: MatchResult[]): number 
 
 export interface PressStory { title: string; body: string; important: boolean }
 
-export function pressStory(m: MatchResult, previous: MatchResult[]): PressStory | null {
+export function pressStory(m: MatchResult, previous: MatchResult[], derby = false): PressStory | null {
   const r = outcomeOf(m);
   if (!r || !m.userSide) return null;
   if (/amistoso/i.test(m.competition)) return null;
@@ -73,6 +73,12 @@ export function pressStory(m: MatchResult, previous: MatchResult[]): PressStory 
   else if (r.out === "loss") title = pick([`Tropiezo ante el ${them.name}`, `Derrota que escuece`, `El ${them.name} castiga al ${us.name}`], k);
   else title = pick([`Reparto de puntos con el ${them.name}`, `Empate sin brillo frente al ${them.name}`, `Tablas en un partido abierto`], k);
 
+  if (derby) {
+    title = r.out === "win" ? `¡Derbi para el ${us.name}! ${r.gf}-${r.ga} al ${them.name}`
+      : r.out === "loss" ? `Derbi perdido: el ${them.name} manda en la ciudad (${r.ga}-${r.gf})`
+      : `Derbi sin vencedor: ${r.gf}-${r.ga}`;
+  }
+
   // Tres medios
   const sensational = r.out === "win"
     ? pick([`"¡Espectacular! Este equipo ya es candidato a todo."`, `"Una máquina de ganar: nadie los para."`, `"El míster ha encontrado la fórmula."`], k + "a")
@@ -97,5 +103,5 @@ export function pressStory(m: MatchResult, previous: MatchResult[]): PressStory 
   const mvp = motm ? ` Mejor jugador: ${motm}${star && star[0] === motm ? "" : ""}.` : "";
   const body = `La Prensa Deportiva: ${sensational}\nLa Grada Digital: ${fans}\nEl Analista: ${analyst}${mvp}`;
 
-  return { title, body, important: Math.abs(diff) >= 4 || Math.abs(streak) >= 4 || (star?.[1] ?? 0) >= 3 };
+  return { title, body, important: derby || Math.abs(diff) >= 4 || Math.abs(streak) >= 4 || (star?.[1] ?? 0) >= 3 };
 }

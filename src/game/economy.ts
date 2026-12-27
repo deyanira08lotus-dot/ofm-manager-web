@@ -428,11 +428,12 @@ export function applyMatchdayIncome(club: Club, income: MatchdayIncome, rivalNam
 }
 
 /** Efecto de un resultado en afición, directiva y reputación */
-export function applyResultEffects(club: Club, result: "win" | "draw" | "loss", rivalRating: number): Club {
+export function applyResultEffects(club: Club, result: "win" | "draw" | "loss", rivalRating: number, derby = false): Club {
   const next: Club = JSON.parse(JSON.stringify(club));
   const strengthGap = Math.max(-1, Math.min(1, (rivalRating - 55) / 30));
-  const satDelta = result === "win" ? 3.2 + strengthGap * 1.6 : result === "draw" ? 0.2 : -3.4 + strengthGap * 1.2;
-  const confDelta = result === "win" ? 2.1 : result === "draw" ? 0 : -2.4;
+  const swing = derby ? 1.5 : 1;
+  const satDelta = (result === "win" ? 3.2 + strengthGap * 1.6 : result === "draw" ? 0.2 : -3.4 + strengthGap * 1.2) * swing;
+  const confDelta = (result === "win" ? 2.1 : result === "draw" ? 0 : -2.4) * swing;
   const repDelta = result === "win" ? 0.35 + strengthGap * 0.3 : result === "draw" ? 0.05 : -0.15;
 
   next.fanbase.satisfaction = Math.max(5, Math.min(100, next.fanbase.satisfaction + satDelta));

@@ -22,6 +22,10 @@ import {
 } from "@/game/livematch";
 import type { MatchResult } from "@/game/match";
 import { pressStory } from "@/game/press";
+import { derbyRivalId, DERBY_GATE_BONUS } from "@/game/rivalry";
+import { ensureGoals, goalsAfterMatch, settleGoals } from "@/game/goals";
+import { applyDischarge, applyTreatment, canDischarge, canTreat, treatCost } from "@/game/medical";
+import { setRumorStatus, tickRumors } from "@/game/rumors";
 import {
   applyMatchdayIncome, applyResultEffects, matchdayIncome, processEconomy, requestBudget as grantBudget,
   setTicketPrice as applyTicketPrice, signSponsor as applySponsor, startFacilityUpgrade,
@@ -70,7 +74,7 @@ import {
   type ExtendedProfile, type ManagerStats, type Notification, type NotifPrefs,
 } from "@/game/manager";
 import {
-  createScouting, resolveMissions, signDiscovery, startMission,
+  createScouting, resolveMissions, signDiscovery, startMission, watchDiscovery, reserveDiscovery,
   type ScoutFocus, type ScoutingState,
 } from "@/game/scouting";
 import {
@@ -191,6 +195,13 @@ interface GameState {
   scouting: ScoutingState | null;
   sendScout(scoutId: string, country: string, position: string, focus: ScoutFocus, days: number): Promise<string | null>;
   signScoutedPlayer(discoveryId: string): Promise<string | null>;
+  watchProspect(discoveryId: string): Promise<string | null>;
+  reserveProspect(discoveryId: string): Promise<string | null>;
+  /* Derbis, rumores y enfermería */
+  derbyId: string | null;
+  answerRumor(rumorId: string, mode: "intocable" | "escuchar"): Promise<string | null>;
+  treatInjury(playerId: string): Promise<string | null>;
+  dischargeInjury(playerId: string): Promise<string | null>;
   /* FASE 15 */
   dressingRoom: DressingRoomState | null;
   chemistry: ChemistryReport;
@@ -327,10 +338,32 @@ export function GameProvider({ children }: { children: ReactNode }) {
   const [liveMatch, setLiveMatch] = useState<LiveMatchState | null>(null);
   const [matches, setMatches] = useState<MatchResult[]>([]);
   const [lastMatch, setLastMatch] = useState<MatchResult | null>(null);
+  /** Rival histórico (derbi) del club del usuario */
+  const derbyId = useMemo(
+    () => (club ? derbyRivalId(club.id, world?.members.map((m) => m.id) ?? league?.clubs.map((c) => c.id) ?? []) : null),
+    [club?.id, world, league] // eslint-disable-line react-hooks/exhaustive-deps
+  );
+
+  /** Metas de la directiva tras un partido oficial de liga */
+  const applyGoals = (c: Club, result: "win" | "draw" | "loss", gf: number, ga: number, derby: boolean, date: string): Club => {
+    const r = goalsAfterMatch(ensureGoals(c, !!derbyId), { result, gf, ga, derby, now: date });
+    r.completed.forEach((g) => {
+      const it: NewsItem = {
+        id: uid("news"), clubId: c.id, date, category: "club",
+        title: `Objetivo cumplido: ${g.label}`,
+        body: `La directiva premia al míster con ${g.bonus.toLocaleString("es-ES")} € y +${g.rewardConf} de confianza.`,
+        read: false, important: true,
+      };
+      setNews((prev) => [it, ...prev]);
+      backend.addNews(c.id, it).catch(() => {});
+    });
+    return r.club;
+  };
+
   /** La prensa comenta cada partido oficial (solo noticia, no cambia nada del juego). */
   const postPress = (m: MatchResult | null | undefined) => {
     if (!club || !m) return;
-    const story = pressStory(m, matches);
+    const story = pressStory(m, matches, !!derbyId && (m.home.clubId === derbyId || m.away.clubId === derbyId));
     if (!story) return;
     const pItem: NewsItem = {
       id: uid("news"), clubId: club.id, date: m.date, category: "prensa",
@@ -531,7 +564,20 @@ export function GameProvider({ children }: { children: ReactNode }) {
         if (seasonChanged(sh)) {
           const roll = rolloverSeason({ club: c, players: squad, staff: st, league: lg, history: sh });
           const removed = squad.filter((p) => !roll.players.some((x) => x.id === p.id)).map((p) => p.id);
+          const prevGoals = c.board.goals;
           c = roll.club;
+          if (prevGoals) {
+            const st = settleGoals(prevGoals, c);
+            c = st.club;
+            const gItem: NewsItem = {
+              id: uid("news"), clubId: c.id, date: gameNow().toISOString(), category: "club",
+              title: `Balance de objetivos: ${st.met}/${prevGoals.list.length} cumplidos`,
+              body: st.failed.length ? `Sin cumplir: ${st.failed.map((g) => g.label).join(", ")}. La directiva descuenta confianza.` : "¡Se cumplieron todos los objetivos de la directiva!",
+              read: false, important: true,
+            };
+            setNews((prev) => [gItem, ...prev]);
+            backend.addNews(c.id, gItem).catch(() => {});
+          }
           squad = roll.players;
           sh = roll.history;
           setClub(c);
@@ -1038,12 +1084,14 @@ export function GameProvider({ children }: { children: ReactNode }) {
           const rival = res.league.clubs.find((c) => c.id === them.clubId);
 
           /* FASE 3 — efectos económicos y sociales del partido */
-          let updated = applyResultEffects(club, outcome as "win" | "draw" | "loss", rival?.rating ?? 55);
+          const isDerby = !!derbyId && them.clubId === derbyId;
+          let updated = applyResultEffects(club, outcome as "win" | "draw" | "loss", rival?.rating ?? 55, isDerby);
           let gate = null;
           if (res.match.userSide === "home") {
-            gate = matchdayIncome(updated, { rivalRating: rival?.rating ?? 55, seed: res.match.id });
+            gate = matchdayIncome(updated, { rivalRating: (rival?.rating ?? 55) + (isDerby ? DERBY_GATE_BONUS : 0), seed: res.match.id });
             updated = applyMatchdayIncome(updated, gate, them.name);
           }
+          updated = applyGoals(updated, outcome as "win" | "draw" | "loss", us.goals, them.goals, isDerby, res.match.date);
 
           /* FASE 9 — fama de los jugadores, récords y logros */
           const deltas = fameFromMatch(res.match, rawPlayers, club.reputation, rival?.rating ?? 55);
@@ -1766,6 +1814,86 @@ export function GameProvider({ children }: { children: ReactNode }) {
         return null;
       },
 
+      async watchProspect(discoveryId) {
+        if (!club || !scouting) return "Sin datos";
+        const res = watchDiscovery(scouting, club, discoveryId);
+        if (res.error) return res.error;
+        setScouting(res.state);
+        setClub(res.club);
+        await Promise.all([backend.saveScouting(res.state), backend.saveClub(res.club)]);
+        return null;
+      },
+
+      async reserveProspect(discoveryId) {
+        if (!club || !scouting) return "Sin datos";
+        const res = reserveDiscovery(scouting, club, discoveryId);
+        if (res.error) return res.error;
+        setScouting(res.state);
+        setClub(res.club);
+        await Promise.all([backend.saveScouting(res.state), backend.saveClub(res.club)]);
+        return null;
+      },
+
+      derbyId,
+
+      async answerRumor(rumorId, mode) {
+        if (!club) return "Sin club";
+        const r = (club.board.rumors ?? []).find((x) => x.id === rumorId);
+        if (!r || r.status !== "abierto") return "Ese rumor ya caducó.";
+        let next = setRumorStatus(club, rumorId, mode === "intocable" ? "intocable" : "escuchado");
+        let title: string, body: string;
+        if (mode === "intocable") {
+          next.fanbase.satisfaction = Math.min(100, next.fanbase.satisfaction + 2);
+          title = `${r.playerName}, intocable`;
+          body = `El club cierra la puerta al ${r.suitor}. La afición celebra que el proyecto no se desmonte.`;
+        } else {
+          if (!market) return "Mercado no disponible.";
+          const offer = {
+            id: uid("off"), playerId: r.playerId, playerName: r.playerName, buyerName: r.suitor,
+            amount: r.offer, kind: "transfer" as const,
+            expiresAt: new Date(gameNow().getTime() + 3 * 86400000).toISOString(),
+          };
+          const mk = { ...market, incomingOffers: [...market.incomingOffers.filter((o) => o.playerId !== r.playerId || o.kind !== "transfer"), offer], updatedAt: Date.now() };
+          setMarket(mk);
+          backend.saveMarket(mk).catch(() => {});
+          title = `El ${r.suitor} formaliza su interés por ${r.playerName}`;
+          body = `Tras escuchar al club, llega una oferta de ${r.offer.toLocaleString("es-ES")} €. Respóndela en Mercado → Ofertas.`;
+        }
+        next.updatedAt = Date.now();
+        setClub(next);
+        backend.saveClub(next).catch(() => {});
+        const it: NewsItem = { id: uid("news"), clubId: club.id, date: gameNow().toISOString(), category: "prensa", title, body, read: false };
+        setNews((prev) => [it, ...prev]);
+        backend.addNews(club.id, it).catch(() => {});
+        return null;
+      },
+
+      async treatInjury(playerId) {
+        if (!club || !league) return "Sin datos";
+        const c = league.conditions[playerId];
+        if (!canTreat(c)) return "Este jugador no admite tratamiento intensivo.";
+        const lvl = club.facilities.medical?.level ?? 1;
+        const cost = treatCost(c.injuryDays ?? 0, lvl);
+        if (club.finances.balance < cost) return "Saldo insuficiente para el tratamiento.";
+        const nextLeague = applyTreatment(league, playerId, lvl);
+        const nextClub: Club = JSON.parse(JSON.stringify(club));
+        nextClub.finances.balance -= cost;
+        nextClub.finances.ledger = [{ date: gameNow().toISOString(), concept: "Tratamiento intensivo", amount: cost, type: "out" as const }, ...nextClub.finances.ledger].slice(0, 40);
+        nextClub.updatedAt = Date.now();
+        setLeague(nextLeague); setClub(nextClub);
+        await Promise.all([backend.saveLeague(nextLeague), backend.saveClub(nextClub)]).catch(() => {});
+        return null;
+      },
+
+      async dischargeInjury(playerId) {
+        if (!club || !league) return "Sin datos";
+        if (!canDischarge(league.conditions[playerId])) return "Solo se puede dar el alta anticipada con 10 días o menos.";
+        const nextLeague = applyDischarge(league, playerId);
+        setLeague(nextLeague);
+        await backend.saveLeague(nextLeague).catch(() => {});
+        return null;
+      },
+
       /* ------------------------ FASE 15 ------------------------- */
       dressingRoom,
       chemistry,
@@ -2301,12 +2429,14 @@ export function GameProvider({ children }: { children: ReactNode }) {
         const rival = (nextWorld ? worldMember(nextWorld, them.clubId) : undefined)
           ?? league?.clubs.find((c) => c.id === them.clubId);
 
-        let updated = applyResultEffects(club, outcome as "win" | "draw" | "loss", rival?.rating ?? 55);
+        const isDerby = !!derbyId && them.clubId === derbyId;
+        let updated = applyResultEffects(club, outcome as "win" | "draw" | "loss", rival?.rating ?? 55, isDerby);
         let gate = null;
         if (match.userSide === "home") {
-          gate = matchdayIncome(updated, { rivalRating: rival?.rating ?? 55, seed: match.id });
+          gate = matchdayIncome(updated, { rivalRating: (rival?.rating ?? 55) + (isDerby ? DERBY_GATE_BONUS : 0), seed: match.id });
           updated = applyMatchdayIncome(updated, gate, them.name);
         }
+        if (finished.fixtureId) updated = applyGoals(updated, outcome as "win" | "draw" | "loss", us.goals, them.goals, isDerby, match.date);
         const deltas = fameFromMatch(match, rawPlayers, club.reputation, rival?.rating ?? 55);
         if (deltas.length) {
           const famed = applyFameDeltas(rawPlayers, deltas);
@@ -2379,11 +2509,39 @@ export function GameProvider({ children }: { children: ReactNode }) {
       academy, draft, staffMarket, staffEffects, national, fame, achievements, seasonHistory,
       integrity, lastSeasonSummary, competitions, world, offersIn, offersOut, challengesIn, challengesOut, myRating, pvpChat, pvpBreakUntil, soloBreakUntil, pvpStale, pvpWaiting, openSessions, managerStats,
       notifications, notifPrefs, scouting, dressingRoom, chemistry, concerns, liveMatch,
-      matches, lastMatch, loadingClub, simulating, error, coachLevel, loadEverything,
+      matches, lastMatch, loadingClub, simulating, error, coachLevel, loadEverything, derbyId,
     ]
   );
 
   apiRef.current = value;
+
+  // Rumores de mercado: cada pocos minutos se revisa si caduca alguno o aparece uno nuevo
+  useEffect(() => {
+    if (!club?.id) return;
+    const run = () => {
+      const api = apiRef.current;
+      const c = api?.club;
+      if (!c || !api.players.length) return;
+      const r = tickRumors(c, api.players, Date.now(), gameNow().toISOString());
+      if (!r.changed) return;
+      setClub(r.club);
+      backend.saveClub(r.club).catch(() => {});
+      r.created.forEach((rm) => {
+        const it: NewsItem = {
+          id: uid("news"), clubId: c.id, date: rm.date, category: "prensa",
+          title: `Rumor: el ${rm.suitor} pregunta por ${rm.playerName}`,
+          body: `Según la prensa, el ${rm.suitor} estaría dispuesto a pagar unos ${rm.offer.toLocaleString("es-ES")} €. Decide qué hacer en Mercado → Rumores.`,
+          read: false,
+        };
+        setNews((prev) => [it, ...prev]);
+        backend.addNews(c.id, it).catch(() => {});
+      });
+    };
+    const t0 = setTimeout(run, 4000);
+    const t = setInterval(run, 120000);
+    return () => { clearTimeout(t0); clearInterval(t); };
+  }, [club?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
 
   // Reloj del partido en vivo: vive aquí para que siga corriendo aunque el usuario salga de la pantalla.
   // Corre en el partido en solitario y en el anfitrión de un duelo (el invitado sigue al anfitrión).

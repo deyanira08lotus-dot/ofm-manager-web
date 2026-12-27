@@ -7,6 +7,7 @@
  * El estado de la liga vive en un único documento -> 1 lectura = liga completa
  * (calendario + clasificación + estadísticas). Optimiza el coste de Firestore.
  */
+import { rollRelapse } from "./medical";
 import type { Club, Player, PositionCode, Tactics } from "@/types";
 import { COUNTRY_BY_CODE } from "./data/countries";
 import { Rng, uid } from "./rng";
@@ -52,6 +53,10 @@ export interface PlayerStatLine {
 export interface PlayerCondition {
   form: number; morale: number; fitness: number;
   injuryDays?: number; injuryName?: string;
+  /** Ya recibió tratamiento intensivo en esta lesión */
+  treated?: boolean;
+  /** Alta anticipada: puede recaer en su próximo partido */
+  relapse?: boolean;
 }
 
 export interface LeagueState {
@@ -479,7 +484,17 @@ export function applyMatchToLeague(league: LeagueState, match: MatchResult, opts
       fitness: cond.fitness,
       injuryDays: cond.injuryDays ?? (prev.injuryDays && prev.injuryDays > 0 ? prev.injuryDays : undefined),
       injuryName: cond.injuryName ?? prev.injuryName,
+      treated: cond.injuryDays ? undefined : prev.treated,
+      relapse: prev.relapse,
     };
+    // Alta anticipada: si juega, puede recaer
+    if (prev.relapse && (match.statUpdates[pid]?.minutes ?? 0) > 0) {
+      const days = rollRelapse(match.id, pid);
+      const cur = league.conditions[pid];
+      league.conditions[pid] = days && !cur.injuryDays
+        ? { ...cur, relapse: undefined, injuryDays: days, injuryName: "Recaída (alta precipitada)" }
+        : { ...cur, relapse: undefined };
+    }
   }
 
   if (!countStats) return;
@@ -521,6 +536,8 @@ export function recoverConditions(league: LeagueState, elapsedGameDays: number):
       fitness: Math.min(100, Math.round(c.fitness + 6 * days)),
       injuryDays: injuryDays > 0 ? injuryDays : undefined,
       injuryName: injuryDays > 0 ? c.injuryName : undefined,
+      treated: injuryDays > 0 ? c.treated : undefined,
+      relapse: c.relapse,
     };
   }
   return out;

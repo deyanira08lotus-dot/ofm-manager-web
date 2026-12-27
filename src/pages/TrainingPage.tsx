@@ -12,6 +12,7 @@ import type { AttributeKey } from "@/types";
 import { PRESEASON_CAMPS, preseasonCost, preseasonOpen } from "@/game/training";
 import { gameNow } from "@/game/time";
 import { money } from "@/game/format";
+import { canDischarge, canTreat, isInjured, RELAPSE_CHANCE, treatCost, treatSaves } from "@/game/medical";
 
 const FOCUS = [
   { key: "General", desc: "Reparto equilibrado entre todas las áreas.", icon: "⚖️" },
@@ -24,7 +25,8 @@ const FOCUS = [
 ];
 
 export default function TrainingPage() {
-  const { club, players, staff, staffEffects, saveTraining, setPlayerTraining, startPreseason } = useGame();
+  const { club, players, staff, staffEffects, saveTraining, setPlayerTraining, startPreseason, league, treatInjury, dischargeInjury } = useGame();
+  const [medMsg, setMedMsg] = useState<string | null>(null);
   const [campMsg, setCampMsg] = useState<{ text: string; ok: boolean } | null>(null);
   const [campBusy, setCampBusy] = useState(false);
   const [draft, setDraft] = useState(club ? { ...club.training } : { intensity: 55, focus: "General" });
@@ -216,6 +218,47 @@ export default function TrainingPage() {
           <Dumbbell size={12} /> Los jóvenes con mucho potencial progresan más rápido; a partir de los 30 años el rendimiento empieza a decaer.
         </p>
       </Card>
+
+      {/* Enfermería */}
+      {(() => {
+        const hurt = players.filter((p) => isInjured(league?.conditions[p.id]));
+        return (
+          <Card title="Enfermería" subtitle={hurt.length ? `${hurt.length} lesionado(s)` : "Plantel sano"}>
+            {hurt.length === 0 ? (
+              <p className="text-sm text-white/50">Nadie está lesionado ahora mismo.</p>
+            ) : (
+              <div className="space-y-3">
+                {hurt.map((p) => {
+                  const c = league!.conditions[p.id];
+                  const days = c.injuryDays ?? 0;
+                  return (
+                    <div key={p.id} className="rounded-xl border border-white/8 bg-white/3 p-3">
+                      <div className="flex items-center justify-between text-sm">
+                        <span className="font-semibold">{p.name}</span>
+                        <span className="text-xs text-rose-300">{c.injuryName} · {days} d{c.treated ? " · tratado" : ""}</span>
+                      </div>
+                      <div className="mt-2 flex gap-2">
+                        <Button size="sm" variant="outline" className="flex-1" disabled={!canTreat(c) || club.finances.balance < treatCost(days, medicalLevel)}
+                                onClick={async () => { const e = await treatInjury(p.id); setMedMsg(e ?? `Tratamiento aplicado a ${p.name}.`); }}>
+                          💉 Tratar · {money(treatCost(days, medicalLevel))} (−{treatSaves(days, medicalLevel)} d)
+                        </Button>
+                        <Button size="sm" variant="outline" className="flex-1" disabled={!canDischarge(c)}
+                                onClick={async () => { const e = await dischargeInjury(p.id); setMedMsg(e ?? `${p.name} recibe el alta anticipada. Riesgo de recaída.`); }}>
+                          ⚠ Alta anticipada
+                        </Button>
+                      </div>
+                    </div>
+                  );
+                })}
+                <p className="text-[11px] text-white/40">
+                  El tratamiento intensivo acorta la baja (una vez por lesión; mejora con la enfermería del club). El alta anticipada solo es posible con 10 días o menos y deja al jugador al 55 % de físico: si juega, hay un {Math.round(RELAPSE_CHANCE * 100)} % de recaída más larga.
+                </p>
+              </div>
+            )}
+            {medMsg && <p className="mt-2 text-xs text-turf-300">{medMsg}</p>}
+          </Card>
+        );
+      })()}
     </div>
   );
 }

@@ -13,7 +13,7 @@ import { PlayerAvatar } from "@/components/PlayerAvatar";
 import { GROUP_COLORS, POSITION_MAP, POSITIONS } from "@/game/data/traits";
 import {
   availableScouts, comparePlayers, FOCUS_META, MAX_MISSIONS, MISSION_DURATIONS, missionCost,
-  rivalReport, scoutPrecision, type ScoutFocus,
+  rivalReport, scoutPrecision, atRisk, watchCost, reserveFee, MAX_WATCH, type ScoutFocus,
 } from "@/game/scouting";
 import { clubOf, nextFixture } from "@/game/league";
 import { squadStrength } from "@/game/players";
@@ -28,7 +28,7 @@ const TABS = [
 ] as const;
 
 export default function ScoutingPage() {
-  const { club, players, staff, scouting, league, sendScout, signScoutedPlayer } = useGame();
+  const { club, players, staff, scouting, league, sendScout, signScoutedPlayer, watchProspect, reserveProspect } = useGame();
 
   const [tab, setTab] = useState<(typeof TABS)[number]["key"]>("misiones");
   const [busy, setBusy] = useState<string | null>(null);
@@ -88,6 +88,15 @@ export default function ScoutingPage() {
     try {
       const err = await sendScout(selectedScout.id, country, position, focus, days);
       setMsg(err ? { text: err, ok: false } : { text: `${selectedScout.name} viaja a ${countryName(country)}.`, ok: true });
+    } finally { setBusy(null); }
+  }
+
+  async function act(id: string, fn: (id: string) => Promise<string | null>, ok: string) {
+    setBusy(id);
+    setMsg(null);
+    try {
+      const err = await fn(id);
+      setMsg(err ? { text: err, ok: false } : { text: ok, ok: true });
     } finally { setBusy(null); }
   }
 
@@ -271,7 +280,8 @@ export default function ScoutingPage() {
           <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
             {scouting.discoveries.map((d) => {
               const p = d.player;
-              const affordable = club.finances.balance >= d.askingPrice;
+              const due = d.askingPrice - (d.reserved ?? 0);
+              const affordable = club.finances.balance >= due;
               return (
                 <Card key={d.id}>
                   <div className="flex items-start gap-3">
@@ -321,12 +331,29 @@ export default function ScoutingPage() {
                   </div>
 
                   <dl className="mt-3 space-y-1 text-xs">
-                    <div className="flex justify-between"><dt className="text-white/40">Precio</dt><dd className={`font-semibold ${affordable ? "" : "text-rose-300"}`}>{money(d.askingPrice)}</dd></div>
+                    <div className="flex justify-between"><dt className="text-white/40">Precio</dt><dd className={`font-semibold ${affordable ? "" : "text-rose-300"}`}>{money(d.askingPrice)}{d.reserved ? ` (pagas ${money(due)})` : ""}</dd></div>
                     <div className="flex justify-between"><dt className="text-white/40">Ficha</dt><dd className="font-semibold">{money(d.wageDemand)}/sem</dd></div>
                     <div className="flex justify-between"><dt className="text-white/40">Disponible</dt><dd className="font-semibold">{realTimeUntil(d.expiresAt)}</dd></div>
                   </dl>
 
+                  {d.reserved ? (
+                    <p className="mt-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1.5 text-[11px] text-emerald-300">🔒 Reservado: ningún otro club te lo quita.</p>
+                  ) : atRisk(d) ? (
+                    <p className="mt-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-[11px] text-amber-300">⚠ Otro club lo está siguiendo: decide pronto o resérvalo.</p>
+                  ) : null}
                   <div className="mt-3 flex gap-2">
+                    <Button size="sm" variant="outline" className="flex-1" disabled={busy === d.id || (d.watched ?? 0) >= MAX_WATCH || club.finances.balance < watchCost(d)}
+                            onClick={() => act(d.id, watchProspect, "Informe afinado tras verlo entrenar.")}>
+                      👀 Observar {(d.watched ?? 0)}/{MAX_WATCH} · {money(watchCost(d))}
+                    </Button>
+                    {!d.reserved && (
+                      <Button size="sm" variant="outline" className="flex-1" disabled={busy === d.id || club.finances.balance < reserveFee(d)}
+                              onClick={() => act(d.id, reserveProspect, "Jugador reservado 10 días más.")}>
+                        🔒 Reservar · {money(reserveFee(d))}
+                      </Button>
+                    )}
+                  </div>
+                  <div className="mt-2 flex gap-2">
                     <Button size="sm" className="flex-1" disabled={!affordable || busy === d.id} onClick={() => sign(d.id)}>
                       {busy === d.id ? <Loader2 size={13} className="animate-spin" /> : <Check size={13} />}
                       {affordable ? "Fichar" : "Sin saldo"}

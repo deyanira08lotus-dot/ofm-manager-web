@@ -8,7 +8,7 @@
  */
 import { initializeApp, type FirebaseApp } from "firebase/app";
 import { getAuth, type Auth } from "firebase/auth";
-import { getFirestore, type Firestore } from "firebase/firestore";
+import { initializeFirestore, type Firestore } from "firebase/firestore";
 import { getFunctions, type Functions } from "firebase/functions";
 import { getStorage, type FirebaseStorage } from "firebase/storage";
 
@@ -41,7 +41,7 @@ export function fb() {
   if (!_app) {
     _app = initializeApp(firebaseConfig);
     _auth = getAuth(_app);
-    _db = getFirestore(_app);
+    _db = initializeFirestore(_app, { ignoreUndefinedProperties: true });
     _storage = getStorage(_app);
     _functions = getFunctions(_app, functionsRegion);
   }

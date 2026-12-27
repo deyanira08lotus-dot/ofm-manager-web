@@ -33,10 +33,10 @@ const KIND_STYLE: Record<string, string> = {
 export default function MarketPage() {
   const {
     club, players, market, bid, signPlayer, listForSale, unlist, toggleLoan,
-    acceptOffer, rejectOffer, renewContract,
+    acceptOffer, rejectOffer, renewContract, answerRumor,
   } = useGame();
 
-  const [tab, setTab] = useState<"buscar" | "ofertas" | "vender" | "historial">("buscar");
+  const [tab, setTab] = useState<"buscar" | "ofertas" | "rumores" | "vender" | "historial">("buscar");
   const [f, setF] = useState<MarketFilters>(DEFAULT_FILTERS);
   const [showFilters, setShowFilters] = useState(false);
   const [target, setTarget] = useState<Listing | null>(null);
@@ -122,6 +122,7 @@ export default function MarketPage() {
         {([
           ["buscar", `Buscar (${listings.length})`],
           ["ofertas", `Ofertas (${market.incomingOffers.length})`],
+          ["rumores", `Rumores (${(club?.board.rumors ?? []).filter((r) => r.status === "abierto").length})`],
           ["vender", "Mi plantilla"],
           ["historial", "Historial"],
         ] as const).map(([k, label]) => (
@@ -368,6 +369,34 @@ export default function MarketPage() {
       )}
 
       {/* ------------------------ HISTORIAL ------------------------ */}
+      {/* ------------------------- RUMORES ------------------------- */}
+      {tab === "rumores" && (() => {
+        const open = (club?.board.rumors ?? []).filter((r) => r.status === "abierto");
+        return open.length === 0 ? (
+          <EmptyState icon={<Inbox />} title="Sin rumores por ahora"
+                      text="Si otro club se interesa por uno de tus jugadores, la prensa lo filtrará aquí." />
+        ) : (
+          <div className="space-y-3">
+            {open.map((r) => (
+              <Card key={r.id}>
+                <p className="font-bold">El {r.suitor} pregunta por {r.playerName}</p>
+                <p className="mt-1 text-xs text-white/50">Rumor de prensa: pagarían unos {money(r.offer)}. Vence en {realTimeUntil(r.expiresAt)}.</p>
+                <div className="mt-3 flex gap-2">
+                  <Button size="sm" variant="outline" className="flex-1" onClick={async () => {
+                    const e = await answerRumor(r.id, "intocable");
+                    setMsg(e ? { text: e, ok: false } : { text: `${r.playerName} es intocable. La afición lo agradece.`, ok: true });
+                  }}>🛡 Intocable</Button>
+                  <Button size="sm" className="flex-1" onClick={async () => {
+                    const e = await answerRumor(r.id, "escuchar");
+                    setMsg(e ? { text: e, ok: false } : { text: "Oferta recibida: revísala en la pestaña Ofertas.", ok: true });
+                  }}>👂 Escuchar oferta</Button>
+                </div>
+              </Card>
+            ))}
+          </div>
+        );
+      })()}
+
       {tab === "historial" && (
         market.history.length === 0 ? (
           <EmptyState icon={<TrendingUp />} title="Sin movimientos todavía" text="Aquí aparecerán todas tus compras, ventas, cesiones y renovaciones." />

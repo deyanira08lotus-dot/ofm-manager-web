@@ -17,11 +17,12 @@ import { countryFlag } from "@/game/data/countries";
 import { FACILITIES } from "@/game/data/traits";
 import { formatGameDate } from "@/game/time";
 import { navigate } from "@/lib/router";
+import { ensureGoals } from "@/game/goals";
 
 export default function DashboardPage() {
   const {
     club, players, news, rankings, staff, league, lastMatch, market, academy, competitions,
-    notifications, chemistry, concerns,
+    notifications, chemistry, concerns, derbyId,
   } = useGame();
 
   const next = useMemo(() => (league ? nextFixture(league) : null), [league]);
@@ -204,6 +205,19 @@ export default function DashboardPage() {
                 <Bar value={club.board.patience} />
               </div>
               <p className="rounded-lg bg-white/5 px-3 py-2 text-xs text-white/50">"{club.board.objective}" — expectativa de la afición: {club.fanbase.expectation}.</p>
+              <div className="space-y-2 pt-1">
+                <p className="text-[10px] uppercase tracking-wider text-white/35">Metas de la temporada</p>
+                {(ensureGoals(club, !!derbyId).board.goals?.list ?? []).map((g) => (
+                  <div key={g.id}>
+                    <div className="mb-1 flex justify-between text-xs">
+                      <span className={g.done ? "text-turf-300" : "text-white/60"}>{g.done ? "✓ " : ""}{g.label}</span>
+                      <span className="font-semibold">{g.kind === "cash" ? `${money(g.progress)} / ${money(g.target)}` : `${g.progress}/${g.target}`}</span>
+                    </div>
+                    <Bar value={Math.min(100, (g.progress / Math.max(1, g.target)) * 100)} />
+                  </div>
+                ))}
+                <p className="text-[10px] text-white/35">Cada meta cumplida da un bonus y confianza; las incumplidas restan al cerrar la temporada.</p>
+              </div>
             </div>
           </Card>
 
