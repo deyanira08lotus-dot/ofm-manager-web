@@ -357,6 +357,41 @@ export default function LineupPage() {
               <Select label="Estilo de pase" value={tactics.passingStyle} onChange={(e) => set({ passingStyle: e.target.value as Tactics["passingStyle"] })}>
                 {["Corto", "Mixto", "Directo"].map((s) => <option key={s}>{s}</option>)}
               </Select>
+              {([
+                ["buildUp", "Estilo de juego", "Equilibrado", [
+                  ["Posesión", "⚽ Posesión", "Tocas y mantienes el balón; menos tiros pero más control."],
+                  ["Equilibrado", "⚖️ Mixto", "Un poco de todo, según el partido."],
+                  ["Contraataque", "⚡ Contraataque", "Esperas atrás y sales rápido. Brilla contra rivales que atacan."],
+                  ["Balón largo", "🚀 Balón largo", "Pases largos al delantero; menos posesión, más directo."],
+                ]],
+                ["attackZone", "Zona de ataque", "Mixto", [
+                  ["Bandas", "↔️ Por las bandas", "Centros y extremos. Mejor con amplitud alta."],
+                  ["Mixto", "🔀 Mixto", "Ataques por todos lados."],
+                  ["Centro", "🎯 Por el centro", "Jugadas por dentro, más calidad de tiro."],
+                ]],
+                ["defLine", "Línea defensiva", "Media", [
+                  ["Baja", "🛡️ Baja", "Defensa retrasada; cansa menos."],
+                  ["Media", "➖ Media", "Posición normal."],
+                  ["Alta", "⬆️ Alta", "Defensa adelantada; presiona, pero cansa más."],
+                ]],
+              ] as const).map(([key, label, neutral, opts]) => {
+                const cur = (tactics[key] ?? neutral) as string;
+                const tip = opts.find((o) => o[0] === cur)?.[2];
+                return (
+                  <div key={key}>
+                    <p className="mb-1 text-xs text-white/50">{label}</p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {opts.map(([val, text]) => (
+                        <button key={val} onClick={() => set({ [key]: val } as Partial<Tactics>)}
+                                className={`rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition ${cur === val ? "border-turf-500/50 bg-turf-500/15 text-turf-300" : "border-white/10 bg-white/4 text-white/55"}`}>
+                          {text}
+                        </button>
+                      ))}
+                    </div>
+                    {tip && <p className="mt-1 text-[11px] text-white/40">{tip}</p>}
+                  </div>
+                );
+              })}
               <div className="grid grid-cols-2 gap-3">
                 <Select label="Capitán" value={tactics.captainId ?? ""} onChange={(e) => set({ captainId: e.target.value || null })}>
                   <option value="">Automático</option>
