@@ -6,7 +6,7 @@ import { Banknote, Building2, Hammer, Landmark, Loader2, Ticket, Users2 } from "
 import { Bar, Button, Card, StatTile } from "@/components/ui";
 import { useGame } from "@/state/GameContext";
 import { CHANTS } from "@/game/chants";
-import { currentStreak } from "@/game/economy";
+import { currentStreak, membersOf, membersPerMatch } from "@/game/economy";
 import { money, num } from "@/game/format";
 import { FACILITIES } from "@/game/data/traits";
 import {
@@ -25,7 +25,7 @@ const TABS = [
 ];
 
 export default function ClubPage() {
-  const { club, players, staff, upgradeFacility, setTicketPrice, setStadiumLook, setAwayKit, setChant } = useGame();
+  const { club, players, staff, upgradeFacility, setTicketPrice, setStadiumLook, setAwayKit, setChant, setMemberFee, setMentor } = useGame();
   const [stName, setStName] = useState<string | null>(null);
   const [stNick, setStNick] = useState<string | null>(null);
   const [tab, setTab] = useState("resumen");
@@ -94,6 +94,42 @@ export default function ClubPage() {
                         : st <= -3 ? `🥶 ${-st} derrotas seguidas: hay pitidos y menos gente en el estadio.`
                         : "Sin racha marcada: gana 3 seguidas para llenar el estadio."}
                     </p>
+                  </div>
+                );
+              })()}
+            </Card>
+
+            <Card title="🎟️ Programa de socios" subtitle="Cuota anual por socio: más cara, menos socios">
+              <div className="grid grid-cols-5 gap-1.5">
+                {[0, 30, 60, 100, 150].map((f) => (
+                  <button key={f} onClick={() => setMemberFee(f)}
+                          className={`rounded-lg border py-2 text-xs font-bold ${(club.memberFee ?? 0) === f ? "border-turf-500/60 bg-turf-500/10" : "border-white/10"}`}>
+                    {f === 0 ? "Sin" : `${f}€`}
+                  </button>
+                ))}
+              </div>
+              <p className="mt-2 text-sm">
+                {(club.memberFee ?? 0) === 0 ? "Sin programa: no hay socios." : <>👥 <b>{membersOf(club).toLocaleString("es-ES")}</b> socios · +<b>{money(membersPerMatch(club))}</b> por partido en casa</>}
+              </p>
+            </Card>
+
+            <Card title="🎓 Tutorías" subtitle="Un veterano (28+) apadrina a un joven (hasta 22): al cerrar la temporada el joven gana madurez">
+              {(() => {
+                const youngs = players.filter((p) => p.age <= 22 && p.status === "active");
+                const vets = players.filter((p) => p.age >= 28 && p.status === "active").sort((a, b) => b.attributes.leadership - a.attributes.leadership);
+                if (!youngs.length || !vets.length) return <p className="text-sm text-white/45">Necesitas al menos un joven (≤22) y un veterano (28+).</p>;
+                return (
+                  <div className="space-y-2">
+                    {youngs.slice(0, 8).map((y) => (
+                      <div key={y.id} className="flex items-center gap-2">
+                        <span className="min-w-0 flex-1 truncate text-sm">{y.name} <span className="text-[11px] text-white/40">{y.age}a</span></span>
+                        <select value={club.mentors?.[y.id] ?? ""} onChange={(e) => setMentor(y.id, e.target.value || null)}
+                                className="w-36 rounded-lg border border-white/10 bg-transparent px-2 py-1.5 text-xs">
+                          <option value="">Sin tutor</option>
+                          {vets.map((v) => <option key={v.id} value={v.id}>{v.name} · lid. {v.attributes.leadership}</option>)}
+                        </select>
+                      </div>
+                    ))}
                   </div>
                 );
               })()}

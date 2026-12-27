@@ -269,6 +269,10 @@ export interface Club {
   recent?: string;
   /** Segunda equipación: colores de la camiseta visitante */
   awayColors?: { primary: string; secondary: string };
+  /** Programa de socios: cuota anual por socio */
+  memberFee?: number;
+  /** Tutorías: canterano -> veterano que lo apadrina */
+  mentors?: Record<string, string>;
   /** Cántico de la afición (clave) */
   chant?: string;
   /** Último día real en que se cobró la práctica de penales */

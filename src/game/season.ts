@@ -314,7 +314,18 @@ export function rolloverSeason(params: {
   }
 
   // Contratos vencidos: renovación automática al alza de los jóvenes
-  const survivors = aged.players.map((p0) => {
+  // Tutorías: el canterano apadrinado por un veterano sube madurez mental (si el tutor sigue en el club)
+  const mentorMap = club.mentors ?? {};
+  const survivors = aged.players.map((p00) => {
+    const mentorId = mentorMap[p00.id];
+    const mentor = mentorId ? aged.players.find((x) => x.id === mentorId) : null;
+    const p0 = mentor && p00.age <= 22 && mentor.age >= 28
+      ? { ...p00, attributes: { ...p00.attributes,
+          composure: Math.min(95, p00.attributes.composure + 3),
+          decisions: Math.min(95, p00.attributes.decisions + 3),
+          workRate: Math.min(95, p00.attributes.workRate + 2),
+          leadership: Math.min(95, p00.attributes.leadership + 2) } }
+      : p00;
     // Los premiados suben de moral y de valor
     const p = awardedIds.has(p0.id) ? { ...p0, morale: Math.min(99, p0.morale + 10), value: Math.round(p0.value * 1.05) } : p0;
     if (Date.parse(p.contract.expires) > now.getTime()) return p;

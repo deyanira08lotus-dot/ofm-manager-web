@@ -653,6 +653,20 @@ export default function MarketPage() {
                 Pagar cláusula y fichar ya · {money(clausePriceOf(target))}
               </Button>
             )}
+            {(() => {
+              const tp = target.player;
+              const same = players.filter((p) => p.position === tp.position).sort((a, b) => b.overall - a.overall);
+              const worstStarter = same[Math.min(same.length, tp.position === "GK" ? 1 : 2) - 1];
+              const diff = worstStarter ? tp.overall - worstStarter.overall : 99;
+              const fit = tp.personality === "Leal" || tp.personality === "Trabajador" ? "se adaptaría rápido al vestuario" : tp.personality === "Ambicioso" ? "pedirá minutos y protagonismo" : "no daría problemas en el vestuario";
+              const verdict = diff >= 3 ? `sería titular claro (+${diff} sobre tu ${same.length ? "peor titular" : "plantilla"})` : diff >= -2 ? "pelearía por un puesto con los actuales" : `quedaría de suplente (${diff} frente a tus titulares)`;
+              return (
+                <div className="rounded-xl border border-sky-500/25 bg-sky-500/8 p-3 text-xs">
+                  <p className="font-semibold text-sky-700">🧪 {target.kind === "free" ? "Prueba de una semana" : "Informe del cuerpo técnico"}</p>
+                  <p className="mt-1 text-white/65">Tras verlo entrenar: {verdict}; {fit}.</p>
+                </div>
+              );
+            })()}
             {target.kind === "transfer" && negotiation?.status !== "agreed" && (
               <div className="rounded-xl border border-white/10 p-3 text-xs">
                 <p className="mb-1 font-semibold text-white/70">🔄 Trueque: entrega un jugador a cambio</p>

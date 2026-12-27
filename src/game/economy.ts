@@ -132,12 +132,26 @@ export interface MatchdayIncome {
   tickets: number;
   hospitality: number;
   merchandising: number;
+  /** Cuotas de socios por partido en casa */
+  members?: number;
   total: number;
 }
 
 /** Precio "justo" percibido por la afición según reputación y división */
 export function fairTicketPrice(club: Club): number {
   return Math.round(14 + club.reputation * 0.42 + (club.division === 1 ? 12 : 0));
+}
+
+/** Socios del club según seguidores, lealtad y cuota */
+export function membersOf(club: Club, fee: number = club.memberFee ?? 0): number {
+  if (fee <= 0) return 0;
+  const demand = Math.max(0.15, 1.3 - fee / 160);
+  return Math.round(club.fanbase.followers * 0.05 * (0.5 + club.fanbase.loyalty / 100) * demand);
+}
+
+/** Ingreso por partido en casa (unos 19 partidos por temporada) */
+export function membersPerMatch(club: Club, fee: number = club.memberFee ?? 0): number {
+  return Math.round((membersOf(club, fee) * fee) / 19);
 }
 
 /** Racha actual: positiva = victorias seguidas, negativa = derrotas seguidas */
@@ -183,7 +197,8 @@ export function matchdayIncome(club: Club, opts: { rivalRating: number; seed: st
     tickets,
     hospitality,
     merchandising,
-    total: tickets + hospitality + merchandising,
+    members: membersPerMatch(club),
+    total: tickets + hospitality + merchandising + membersPerMatch(club),
   };
 }
 

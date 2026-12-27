@@ -142,6 +142,8 @@ interface GameState {
   upgradeFacility(key: string): Promise<string | null>;
   setTicketPrice(price: number): Promise<void>;
   setChant(key: string): Promise<void>;
+  setMemberFee(fee: number): Promise<void>;
+  setMentor(youngId: string, mentorId: string | null): Promise<string | null>;
   penaltyPractice(playerId: string, scored: number): Promise<string | null>;
   setAwayKit(colors: { primary: string; secondary: string }): Promise<void>;
   setStadiumLook(look: { name?: string; nickname?: string; standColor?: string }): Promise<void>;
@@ -1370,6 +1372,28 @@ export function GameProvider({ children }: { children: ReactNode }) {
           setNews((prev) => [item, ...prev]);
           backend.addNews(club.id, item).catch(() => {});
         }
+        return null;
+      },
+
+      async setMemberFee(fee) {
+        if (!club) return;
+        const updated = { ...club, memberFee: fee, updatedAt: Date.now() };
+        setClub(updated);
+        await backend.saveClub(updated);
+      },
+
+      async setMentor(youngId, mentorId) {
+        if (!club) return "Sin club";
+        const map = { ...(club.mentors ?? {}) };
+        if (!mentorId) delete map[youngId];
+        else {
+          if (Object.keys(map).filter((k) => k !== youngId).length >= 3) return "Máximo 3 tutorías a la vez.";
+          if (Object.values(map).filter((m) => m === mentorId).length >= 1 && map[youngId] !== mentorId) return "Ese veterano ya tutela a otro jugador.";
+          map[youngId] = mentorId;
+        }
+        const updated = { ...club, mentors: map, updatedAt: Date.now() };
+        setClub(updated);
+        await backend.saveClub(updated);
         return null;
       },
 
