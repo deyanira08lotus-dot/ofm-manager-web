@@ -1,15 +1,18 @@
 /**
  * src/game/photoPool.ts
  * Banco de 1300 fotos (/public/faces/face_NNN.png). Cada jugador recibe una
- * foto DETERMINISTA según su `seed` Y su nacionalidad: las fotos están
- * clasificadas por rasgos (FACE_GROUPS) y cada país solo usa los grupos que
- * le corresponden (p. ej. Japón solo rasgos asiáticos, Chile nunca rostros
- * africanos). Sin guardar nada extra en Firestore.
+ * foto DETERMINISTA según su `seed`, su nacionalidad y su edad:
+ *  - las fotos están clasificadas por rasgos (FACE_GROUPS) y cada país solo
+ *    usa los grupos que le corresponden;
+ *  - los juveniles (15-18 años) solo usan rostros sin barba (FACE_CLEAN);
+ *  - dentro de una plantilla registrada (registerSquadFaces) no se repite
+ *    ninguna cara.
  */
 import { hashSeed } from "./rng";
-import { FACE_GROUPS } from "./data/faceGroups";
+import { FACE_GROUPS, FACE_CLEAN } from "./data/faceGroups";
 
 export const PHOTO_POOL_SIZE = 1300;
+export const YOUTH_MAX_AGE = 18;
 
 type G = "A" | "J" | "L" | "E" | "X";
 
@@ -31,6 +34,17 @@ const MIX: Record<string, Partial<Record<G, number>>> = {
 };
 const DEFAULT_MIX: Partial<Record<G, number>> = { E: 70, L: 20, A: 10 };
 
+const CLEAN = new Set(FACE_CLEAN);
+const CLEAN_POOLS: Record<G, number[]> = {
+  A: FACE_GROUPS.A.filter((n) => CLEAN.has(n)),
+  J: FACE_GROUPS.J.filter((n) => CLEAN.has(n)),
+  E: FACE_GROUPS.E.filter((n) => CLEAN.has(n)),
+  X: FACE_GROUPS.X.filter((n) => CLEAN.has(n)),
+  L: [],
+};
+// Latinos sin barba: no hay suficientes, se usan los europeos/mediterráneos
+CLEAN_POOLS.L = CLEAN_POOLS.E;
+
 function pickGroup(nationality: string, h: number): G {
   const mix = MIX[nationality] ?? DEFAULT_MIX;
   let r = h % 100;
@@ -42,15 +56,54 @@ function pickGroup(nationality: string, h: number): G {
   return "E";
 }
 
-export function photoIndexForSeed(seed: string, nationality?: string): number {
-  const h = hashSeed(`${seed}:photo`);
-  if (!nationality) return (h % PHOTO_POOL_SIZE) + 1;
+function poolFor(seed: string, nationality: string | undefined, age: number | undefined): number[] | null {
+  if (!nationality) return null;
   const g = pickGroup(nationality, hashSeed(`${seed}:grp`));
-  const pool = FACE_GROUPS[g];
+  if (age !== undefined && age <= YOUTH_MAX_AGE) {
+    const clean = CLEAN_POOLS[g];
+    if (clean.length >= 3) return clean;
+  }
+  return FACE_GROUPS[g];
+}
+
+/** Cara preferida (sin comprobar repeticiones) */
+export function photoIndexForSeed(seed: string, nationality?: string, age?: number): number {
+  const h = hashSeed(`${seed}:photo`);
+  const pool = poolFor(seed, nationality, age);
+  if (!pool) return (h % PHOTO_POOL_SIZE) + 1;
   return pool[h % pool.length];
 }
 
-export function photoUrl(seed: string, nationality?: string): string {
-  const idx = photoIndexForSeed(seed, nationality);
+/** Asignaciones únicas por plantilla: seed -> nº de foto */
+const assigned = new Map<string, number>();
+
+export interface FaceSubject {
+  seed: string;
+  nationality: string;
+  age: number;
+}
+
+/**
+ * Reparte caras sin repetir dentro de una plantilla. Es determinista: el
+ * orden de prioridad depende solo de la semilla de cada jugador.
+ */
+export function registerSquadFaces(players: FaceSubject[]): void {
+  const used = new Set<number>();
+  const ordered = players.slice().sort((a, b) => (a.seed < b.seed ? -1 : a.seed > b.seed ? 1 : 0));
+  for (const p of ordered) {
+    const pool = poolFor(p.seed, p.nationality, p.age) ?? FACE_GROUPS.E;
+    const start = hashSeed(`${p.seed}:photo`) % pool.length;
+    let pick = pool[start];
+    for (let i = 0; i < pool.length; i++) {
+      const cand = pool[(start + i) % pool.length];
+      if (!used.has(cand)) { pick = cand; break; }
+    }
+    used.add(pick);
+    assigned.set(p.seed, pick);
+  }
+}
+
+export function photoUrl(seed: string, nationality?: string, age?: number): string {
+  const idx = assigned.get(seed) ?? photoIndexForSeed(seed, nationality, age);
   return `/faces/face_${String(idx).padStart(3, "0")}.png`;
 }

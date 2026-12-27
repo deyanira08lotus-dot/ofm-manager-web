@@ -101,8 +101,8 @@ export interface MarketState {
 export const SQUAD_MIN = 16;
 export const SQUAD_MAX = 30;
 /** Días de juego que dura cada escaparate */
-const MARKET_PERIOD_DAYS = 3;
-const LISTINGS_PER_PERIOD = 26;
+const MARKET_PERIOD_DAYS = 2;
+const LISTINGS_PER_PERIOD = 64;
 
 const CLUB_A = ["Atlético", "Real", "Sporting", "Unión", "Racing", "Deportivo", "Club", "FC", "Olímpico", "Nacional", "Estrella", "Provincial"];
 const CLUB_B = ["Valmar", "Ríos", "Aurora", "Montenegro", "Bahía", "Ferrolán", "Nordeste", "Castilar", "Verdal", "Oriente", "Peñalba", "Alborada", "Ribalta", "Monteverde", "Costa Azul", "Sanvedra", "Trelles", "Ambrona"];
@@ -139,7 +139,7 @@ export function generateListings(params: {
   const rng = new Rng(`market:${params.period}:${params.leagueCountry}`);
   const now = gameNow();
   const out: Listing[] = [];
-  const positions: PositionCode[] = ["GK", "CB", "CB", "LB", "RB", "DM", "CM", "CM", "AM", "LW", "RW", "ST", "ST"];
+  const positions: PositionCode[] = ["GK", "GK", "CB", "CB", "CB", "LB", "RB", "DM", "DM", "CM", "CM", "CM", "AM", "LW", "RW", "ST", "ST", "ST"];
 
   for (let i = 0; i < LISTINGS_PER_PERIOD; i++) {
     const kind: ListingKind = rng.weighted([

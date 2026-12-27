@@ -68,6 +68,7 @@ import {
   type CompetitionsState, type CupKind,
 } from "@/game/cups";
 import { squadStrength } from "@/game/players";
+import { registerSquadFaces } from "@/game/photoPool";
 import { ATTRIBUTE_LABELS } from "@/game/data/traits";
 import { trainWeeks, runPreseason, preseasonOpen, preseasonCost, type PreseasonKind } from "@/game/training";
 import {
@@ -766,6 +767,8 @@ export function GameProvider({ children }: { children: ReactNode }) {
 
   /** Jugadores con condición y estadísticas de la temporada aplicadas */
   const players = useMemo(() => mergePlayers(rawPlayers, league), [rawPlayers, league]);
+  // Caras únicas dentro de la plantilla (se registra antes de pintar a los hijos)
+  useMemo(() => registerSquadFaces(players), [players]);
 
   /** Efectos agregados del cuerpo técnico (FASE 7) */
   const staffEffects = useMemo(() => computeStaffEffects(staff), [staff]);

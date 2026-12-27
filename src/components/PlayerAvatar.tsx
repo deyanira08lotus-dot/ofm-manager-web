@@ -129,7 +129,7 @@ export function PlayerAvatar({ seed, nationality, age, size = 44, variant = "fac
   if (!broken) {
     return (
       <img
-        src={photoUrl(seed, nationality)}
+        src={photoUrl(seed, nationality, age)}
         width={size}
         height={height}
         onError={() => setBroken(true)}
