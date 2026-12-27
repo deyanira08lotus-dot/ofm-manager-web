@@ -229,6 +229,37 @@ export default function LeaguePage() {
             </div>
           );
         })()}
+        {rival && (() => {
+          const past = matches.filter((m) => m.home.clubId === rival.id || m.away.clubId === rival.id);
+          if (!past.length) return null;
+          let w = 0, d = 0, l = 0, gf = 0, ga = 0;
+          const scorers: Record<string, number> = {};
+          for (const m of past) {
+            const mine = m.home.clubId === club.id ? m.home : m.away;
+            const theirs = mine === m.home ? m.away : m.home;
+            gf += mine.goals; ga += theirs.goals;
+            if (mine.goals > theirs.goals) w++; else if (mine.goals < theirs.goals) l++; else d++;
+            const side = mine === m.home ? "home" : "away";
+            for (const e of m.events) if (e.type === "goal" && e.side === side && e.playerName) scorers[e.playerName] = (scorers[e.playerName] ?? 0) + 1;
+          }
+          const top = Object.entries(scorers).sort((a, b) => b[1] - a[1]).slice(0, 3);
+          return (
+            <div className="mt-3 rounded-xl border border-white/10 bg-white/4 p-3 text-xs">
+              <p className="font-bold text-white/80">📜 Historial contra {rival.name}</p>
+              <p className="mt-0.5 text-white/55">{past.length} partido{past.length === 1 ? "" : "s"}: <b className="text-turf-300">{w}G</b> · {d}E · <b className="text-rose-300">{l}P</b> · goles {gf}-{ga}</p>
+              <div className="mt-1.5 flex gap-1">
+                {past.slice(0, 5).map((m) => {
+                  const mine = m.home.clubId === club.id ? m.home : m.away;
+                  const theirs = mine === m.home ? m.away : m.home;
+                  const r = mine.goals > theirs.goals ? "V" : mine.goals < theirs.goals ? "D" : "E";
+                  return <button key={m.id} onClick={() => navigate(`/partido/${m.id}`)} title={`${mine.goals}-${theirs.goals}`}
+                                 className={`h-6 w-6 rounded-md text-[10px] font-black text-[#fff] ${r === "V" ? "bg-turf-500" : r === "D" ? "bg-rose-500" : "bg-amber-500"}`}>{r}</button>;
+                })}
+              </div>
+              {top.length > 0 && <p className="mt-1.5 text-white/45">Tus goleadores ante este rival: {top.map(([n, g]) => `${n} (${g})`).join(" · ")}</p>}
+            </div>
+          );
+        })()}
         {phase === "pendiente" && next && (
           <p className="mt-3 flex items-center gap-1.5 rounded-lg bg-white/4 px-3 py-2 text-xs text-white/45">
             <Timer size={13} /> Los partidos de liga empiezan a la hora programada y se juegan en tiempo real (unos 7 minutos).

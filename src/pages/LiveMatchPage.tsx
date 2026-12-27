@@ -18,7 +18,7 @@ import {
 } from "@/game/livematch";
 import { navigate } from "@/lib/router";
 import { feedback, vibrate } from "@/lib/sfx";
-import { liveRoundScores, liveTable } from "@/game/liveRound";
+import { liveRoundScores, liveTable, spectateGoals } from "@/game/liveRound";
 import { QUICK_CHAT } from "@/game/multiplayer";
 import type { Tactics } from "@/types";
 
@@ -45,6 +45,7 @@ export default function LiveMatchPage() {
     try { return localStorage.getItem("fm.crowd") === "1"; } catch { return false; }
   });
   const [busy, setBusy] = useState(false);
+  const [watchId, setWatchId] = useState<string | null>(null);
   const lastChatAt = useRef(0);
   const [clock, setClock] = useState(() => Date.now());
   const realtime = !!liveMatch; // todos los partidos en vivo corren en tiempo real, sin pausas
@@ -375,13 +376,14 @@ export default function LiveMatchPage() {
           <Card title="Jornada en vivo" subtitle={`Min ${liveMatch.minute}' · los demás partidos van al mismo reloj`}>
             <div className="space-y-1">
               {rows.map((r) => (
-                <div key={r.id} className={`grid grid-cols-[1fr_auto_1fr] items-center gap-2 rounded-lg px-2 py-1 text-xs ${r.mine ? "bg-turf-500/10 font-bold" : ""}`}>
+                <button key={r.id} disabled={r.mine} onClick={() => setWatchId(r.id)} className={`grid w-full grid-cols-[1fr_auto_1fr] items-center gap-2 rounded-lg px-2 py-1 text-left text-xs ${r.mine ? "bg-turf-500/10 font-bold" : "hover:bg-white/5"}`}>
                   <span className="truncate text-right">{r.homeName}</span>
                   <span className="rounded bg-white/8 px-2 py-0.5 font-black tabular-nums">{r.hg} - {r.ag}</span>
                   <span className="truncate">{r.awayName}</span>
-                </div>
+                </button>
               ))}
             </div>
+            <p className="mt-1 text-[10px] text-white/35">Toca un partido para seguirlo como espectador.</p>
             <p className="mb-1 mt-3 text-[10px] font-bold uppercase tracking-wider text-white/35">Tabla provisional</p>
             <div className="space-y-0.5">
               {table.slice(0, 12).map((r, i) => (
@@ -396,6 +398,33 @@ export default function LiveMatchPage() {
           </Card>
         );
       })()}
+
+      <Modal open={!!watchId} onClose={() => setWatchId(null)} title="Partido de la jornada">
+        {watchId && world && liveMatch && (() => {
+          const sp = spectateGoals(world, watchId, liveMatch.minute);
+          if (!sp) return null;
+          const last = sp.goals[sp.goals.length - 1];
+          return (
+            <div className="space-y-3">
+              <p className="text-center text-[11px] uppercase tracking-widest text-white/40">{liveMatch.minute >= 90 ? "FINAL" : `${liveMatch.minute}'`}</p>
+              <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 text-center">
+                <span className="text-sm font-bold">{sp.homeName}</span>
+                <span className="rounded-lg bg-white/8 px-3 py-1 text-2xl font-black tabular-nums">{last ? last.score[0] : 0} - {last ? last.score[1] : 0}</span>
+                <span className="text-sm font-bold">{sp.awayName}</span>
+              </div>
+              <div className="space-y-1">
+                {sp.goals.length === 0 && <p className="text-center text-xs text-white/45">Todavía sin goles…</p>}
+                {[...sp.goals].reverse().map((g, i) => (
+                  <p key={i} className="rounded-lg bg-white/4 px-3 py-1.5 text-xs">
+                    ⚽ <b>{g.minute}'</b> Gol de {g.scorer} ({g.side === "home" ? sp.homeName : sp.awayName}) · {g.score[0]}-{g.score[1]}
+                  </p>
+                ))}
+              </div>
+              <p className="text-[10px] text-white/30">Se actualiza solo con el reloj de tu partido.</p>
+            </div>
+          );
+        })()}
+      </Modal>
 
       {/* Campo visual */}
       {liveMatch.minute === 45 && !liveMatch.finished && (() => {

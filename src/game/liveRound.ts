@@ -7,7 +7,7 @@
 import { Rng } from "./rng";
 import { quickSim } from "./match";
 import { worldMember, type WorldLeague } from "./multiplayer";
-import type { TableRow } from "./league";
+import { buildAiTeam, type TableRow } from "./league";
 
 export interface LiveRoundRow {
   id: string;
@@ -22,11 +22,47 @@ export interface LiveRoundRow {
   done: boolean;
 }
 
-function partial(total: number, seed: string, minute: number): number {
+function goalMinutes(total: number, seed: string): number[] {
   const rng = new Rng(seed);
-  let n = 0;
-  for (let i = 0; i < total; i++) if (rng.int(1, 90) <= minute) n++;
-  return n;
+  const out: number[] = [];
+  for (let i = 0; i < total; i++) out.push(rng.int(1, 90));
+  return out.sort((a, b) => a - b);
+}
+
+function partial(total: number, seed: string, minute: number): number {
+  return goalMinutes(total, seed).filter((m) => m <= minute).length;
+}
+
+export interface SpectateGoal { minute: number; side: "home" | "away"; scorer: string; score: [number, number] }
+
+/** Goles de otro partido de la jornada, con goleador, hasta el minuto indicado */
+export function spectateGoals(world: WorldLeague, fixtureId: string, minute: number): { goals: SpectateGoal[]; homeName: string; awayName: string; total: [number, number] } | null {
+  const f = world.fixtures.find((x) => x.id === fixtureId);
+  const h = f && worldMember(world, f.homeId);
+  const a = f && worldMember(world, f.awayId);
+  if (!f || !h || !a) return null;
+  const [thg, tag] = f.played ? [f.homeGoals ?? 0, f.awayGoals ?? 0] : quickSim(h.rating, a.rating, `${world.id}:${f.id}`);
+  const hm = goalMinutes(thg, `${world.id}:${f.id}:h`).map((m) => ({ m, side: "home" as const }));
+  const am = goalMinutes(tag, `${world.id}:${f.id}:a`).map((m) => ({ m, side: "away" as const }));
+  const squads = {
+    home: buildAiTeam(h, h.country, `${world.id}:${f.id}`).starters,
+    away: buildAiTeam(a, a.country, `${world.id}:${f.id}`).starters,
+  };
+  const pick = (side: "home" | "away", i: number) => {
+    const pool = squads[side].filter((p) => p.position !== "GK");
+    const att = pool.filter((p) => ["ST", "LW", "RW", "AM"].includes(p.position));
+    const list = [...att, ...att, ...pool];
+    return (list[(i * 7 + (side === "home" ? 1 : 3)) % list.length] ?? pool[0])?.name ?? "—";
+  };
+  const all = [...hm, ...am].sort((x, y) => x.m - y.m);
+  let sh = 0, sa = 0, ih = 0, ia = 0;
+  const goals: SpectateGoal[] = [];
+  for (const g of all) {
+    if (g.side === "home") sh++; else sa++;
+    const scorer = pick(g.side, g.side === "home" ? ih++ : ia++);
+    if (g.m <= minute) goals.push({ minute: g.m, side: g.side, scorer, score: [sh, sa] });
+  }
+  return { goals, homeName: h.name, awayName: a.name, total: [thg, tag] };
 }
 
 export function liveRoundScores(

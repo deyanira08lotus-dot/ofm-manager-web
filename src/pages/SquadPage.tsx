@@ -56,8 +56,35 @@ export default function SquadPage() {
     value: players.reduce((s, p) => s + p.value, 0),
   }), [players]);
 
+  const hurt = players.filter((p) => p.injury && p.injury.daysOut > 0).sort((a, b) => b.injury!.daysOut - a.injury!.daysOut);
+  const tired = players.filter((p) => !(p.injury && p.injury.daysOut > 0) && p.fitness < 60);
+  const recov = (days: number) => {
+    const h = (days / 3) * 24; // 3 días de juego = 1 día real
+    return h >= 24 ? `≈ ${Math.round(h / 24 * 10) / 10} días reales` : `≈ ${Math.max(1, Math.round(h))} h reales`;
+  };
+
   return (
     <div className="space-y-4">
+      {(hurt.length > 0 || tired.length > 0) && (
+        <Card title={`🚑 Enfermería · ${hurt.length} lesionado${hurt.length === 1 ? "" : "s"}`} subtitle="Los lesionados no entran en el once; los cansados rinden menos">
+          <div className="space-y-1.5">
+            {hurt.map((p) => (
+              <button key={p.id} onClick={() => navigate(`/jugador/${p.id}`)} className="flex w-full items-center justify-between gap-2 rounded-xl border border-rose-500/25 bg-rose-500/8 px-3 py-2 text-left">
+                <span className="min-w-0">
+                  <span className="block truncate text-sm font-semibold">{p.name}</span>
+                  <span className="block text-[11px] text-white/50">{p.injury!.name} · vuelve en {p.injury!.daysOut} días de juego ({recov(p.injury!.daysOut)})</span>
+                </span>
+                <span className="shrink-0 text-lg">🩹</span>
+              </button>
+            ))}
+            {tired.length > 0 && (
+              <p className="pt-1 text-[11px] text-white/45">
+                😮‍💨 Cansados (&lt;60% de energía): {tired.slice(0, 6).map((p) => `${p.name.split(" ").slice(-1)[0]} ${Math.round(p.fitness)}%`).join(" · ")}
+              </p>
+            )}
+          </div>
+        </Card>
+      )}
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-2xl font-black">Plantilla</h1>

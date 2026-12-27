@@ -39,6 +39,7 @@ import ProfilePage from "@/pages/ProfilePage";
 import ScoutingPage from "@/pages/ScoutingPage";
 import DressingRoomPage from "@/pages/DressingRoomPage";
 import LiveMatchPage from "@/pages/LiveMatchPage";
+import TrophyPage from "@/pages/TrophyPage";
 
 const SOON: Record<string, { title: string; phase: string; text: string }> = {
 };
@@ -108,6 +109,7 @@ function Router() {
     case "cuerpo-tecnico": page = <StaffPage />; break;
     case "selecciones": page = <NationalPage />; break;
     case "fama": page = <FamePage />; break;
+    case "vitrina": page = <TrophyPage />; break;
     case "sistema": page = <SystemPage />; break;
     case "copas": page = <CupsPage />; break;
     case "multijugador": page = <LeaguePage />; break;
