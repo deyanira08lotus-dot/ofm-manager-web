@@ -12,6 +12,7 @@ import { COUNTRY_BY_CODE } from "./data/countries";
 import { Rng, uid } from "./rng";
 import { generatePlayer, squadStrength } from "./players";
 import { addDays, gameNow, seasonIdOf } from "./time";
+import { GAME_CONFIG } from "./config";
 import { quickSim, resolveLineup, simulateMatch, type MatchResult, type MatchTeamInput } from "./match";
 
 export interface LeagueClub {
@@ -84,7 +85,22 @@ export interface ScheduledFriendly {
 const PREFIX = ["Atlético", "Real", "Sporting", "Unión", "Racing", "Deportivo", "Club", "FC", "Olímpico", "Nacional"];
 const SUFFIX = ["Valmar", "Ríos", "Aurora", "Montenegro", "Bahía", "Ferrolán", "Nordeste", "Castilar", "Verdal", "Oriente", "Peñalba", "Alborada", "Ribalta", "Costa Azul", "Monteverde", "Santa Vera"];
 
-const ROUND_GAP_DAYS = 2; // días de juego entre jornadas (~16 h reales)
+const ROUND_GAP_DAYS = 2; // mínimo de días de juego entre jornadas (~16 h reales)
+const ROUND_GAP_MAX = 8; // máximo (~2,7 días reales)
+
+/**
+ * Reparte las jornadas a lo largo de lo que queda de temporada: antes la liga
+ * entera se jugaba en ~15 días reales y luego no había partidos hasta el
+ * cierre de temporada.
+ */
+function roundGapDays(now: Date, rounds: number): number {
+  const y = now.getUTCFullYear();
+  const startMonth = GAME_CONFIG.seasonStartMonth;
+  const end = Date.UTC(now.getUTCMonth() >= startMonth ? y + 1 : y, startMonth, 1);
+  const daysLeft = Math.floor((end - now.getTime()) / 86400000);
+  const gap = Math.floor((daysLeft - 4) / Math.max(1, rounds));
+  return Math.max(ROUND_GAP_DAYS, Math.min(ROUND_GAP_MAX, gap));
+}
 
 /* ------------------------- Creación de la liga ------------------------- */
 
@@ -159,8 +175,9 @@ export function createLeague(club: Club, players: Player[]): LeagueState {
   const allRounds = [...first, ...second];
 
   const fixtures: Fixture[] = [];
+  const gapDays = roundGapDays(now, allRounds.length);
   allRounds.forEach((pairs, idx) => {
-    const date = addDays(now, idx * ROUND_GAP_DAYS).toISOString();
+    const date = addDays(now, idx * gapDays).toISOString();
     pairs.forEach(([homeId, awayId], j) => {
       fixtures.push({
         id: `f${idx + 1}_${j}`,
