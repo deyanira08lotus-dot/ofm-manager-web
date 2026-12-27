@@ -94,47 +94,23 @@ export default function LiveMatchPage() {
 
   useEffect(() => {
     if (!auto || !liveMatch || liveMatch.finished) return;
-    if (realtime) {
-      // Descanso de 30 s en el entretiempo; el resto del partido no se detiene
-      let until = liveMatch.humanSides ? pvpBreakUntil : 0;
-      if (!liveMatch.humanSides && liveMatch.minute === 45) {
-        if (soloBreak.current?.id !== liveMatch.id) {
-          soloBreak.current = { id: liveMatch.id, until: Date.now() + 30000 };
-          setSoloBreakUntil(soloBreak.current.until);
-        }
-        until = soloBreak.current.until;
+    // Todos los partidos en vivo corren en tiempo real: solo hay descanso de 30 s en el entretiempo
+    let until = liveMatch.humanSides ? pvpBreakUntil : 0;
+    if (!liveMatch.humanSides && liveMatch.minute === 45) {
+      if (soloBreak.current?.id !== liveMatch.id) {
+        soloBreak.current = { id: liveMatch.id, until: Date.now() + 30000 };
+        setSoloBreakUntil(soloBreak.current.until);
       }
-      const wait = liveMatch.minute === 45 ? Math.max(0, until - Date.now()) : 0;
-      const hadEv = liveMatch.events.length > lastEventCount.current;
-      lastEventCount.current = liveMatch.events.length;
-      const d = SPEED_DELAYS.normal;
-      timer.current = window.setTimeout(() => advanceLiveMatch(liveMatch.minute + 1), Math.max(wait, hadEv ? d.event : d.quiet));
-      return () => { if (timer.current) window.clearTimeout(timer.current); };
+      until = soloBreak.current.until;
     }
-    if (liveMatch.minute === 45 && htShown.current !== liveMatch.id) {
-      htShown.current = liveMatch.id;
-      pauseAuto();
-      return;
-    }
-    if (liveMatch.minute === 90 && liveMatch.endMinute === 120 && etShown.current !== liveMatch.id) {
-      etShown.current = liveMatch.id;
-      pauseAuto();
-      return;
-    }
-    const hadNewEvent = liveMatch.events.length > lastEventCount.current;
-    const fresh = liveMatch.events.slice(lastEventCount.current);
+    const wait = liveMatch.minute === 45 ? Math.max(0, until - Date.now()) : 0;
+    const hadEv = liveMatch.events.length > lastEventCount.current;
     lastEventCount.current = liveMatch.events.length;
-    // Pausa automática en jugadas clave para poder reaccionar
-    if (pauseKey && fresh.some((e) => e.type === "goal" || e.type === "injury" || (e.type === "card" && /ROJA|expuls/i.test(e.text)))) {
-      pauseAuto();
-      return;
-    }
-    const delays = SPEED_DELAYS[speed];
-    const delay = hadNewEvent ? delays.event : delays.quiet;
-    timer.current = window.setTimeout(() => advanceLiveMatch(liveMatch.minute + 1), delay);
+    const d = SPEED_DELAYS.normal;
+    timer.current = window.setTimeout(() => advanceLiveMatch(liveMatch.minute + 1), Math.max(wait, hadEv ? d.event : d.quiet));
     return () => { if (timer.current) window.clearTimeout(timer.current); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [auto, liveMatch, advanceLiveMatch, speed, pauseKey, realtime, pvpBreakUntil]);
+  }, [auto, liveMatch, advanceLiveMatch, pvpBreakUntil]);
 
   useEffect(() => {
     if (liveMatch?.finished) pauseAuto();
