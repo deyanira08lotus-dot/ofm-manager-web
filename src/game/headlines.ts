@@ -78,6 +78,22 @@ export function buildStories(club: Club, players: Player[], matches: MatchResult
     }
   }
 
+  // 2c. Cumpleaños (últimos 6 días de juego)
+  {
+    const now = gameNow();
+    const bd = players.filter((p) => {
+      const b = new Date(p.birthDate);
+      const thisYear = new Date(Date.UTC(now.getUTCFullYear(), b.getUTCMonth(), b.getUTCDate()));
+      const diff = (now.getTime() - thisYear.getTime()) / 86400000;
+      return diff >= 0 && diff < 6;
+    });
+    for (const p of bd.slice(0, 2)) {
+      const n = p.age;
+      const special = n === 18 ? "¡Mayoría de edad!" : n === 21 ? "Cumple 21: la edad de la madurez." : n === 30 ? "¡Llega a los 30!" : n >= 35 ? "Sigue en forma a su edad." : "Celebra con el vestuario.";
+      out.push({ id: `bd_${p.id}`, icon: "🎂", kicker: "Cumpleaños", title: `${p.name} cumple ${n} años`, body: `${special} El club lo felicita.` });
+    }
+  }
+
   // 3. Jugador en forma
   const hot = [...players].filter((p) => p.status === "active").sort((a, b) => b.form - a.form)[0];
   if (hot && hot.form >= 70) {

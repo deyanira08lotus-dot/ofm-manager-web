@@ -25,7 +25,8 @@ const TABS = [
 ];
 
 export default function ClubPage() {
-  const { club, players, staff, upgradeFacility, setTicketPrice, setStadiumLook, setAwayKit, setChant, setMemberFee, setMentor } = useGame();
+  const { club, players, staff, upgradeFacility, setTicketPrice, setStadiumLook, setAwayKit, setChant, setMemberFee, setMentor, setShirtNumber, retireShirtNumber } = useGame();
+  const [numMsg, setNumMsg] = useState<string | null>(null);
   const [stName, setStName] = useState<string | null>(null);
   const [stNick, setStNick] = useState<string | null>(null);
   const [tab, setTab] = useState("resumen");
@@ -97,6 +98,26 @@ export default function ClubPage() {
                   </div>
                 );
               })()}
+            </Card>
+
+            <Card title="👕 Dorsales" subtitle="Elige el número de cada jugador; a las leyendas (30+ partidos) les puedes retirar el suyo">
+              {(club.retiredNumbers ?? []).length > 0 && (
+                <p className="mb-2 rounded-lg bg-amber-500/10 px-3 py-2 text-xs text-amber-700">🏛️ Números retirados: {club.retiredNumbers!.map((r) => `${r.number} (${r.name})`).join(" · ")}</p>
+              )}
+              <div className="space-y-1.5">
+                {[...players].sort((a, b) => b.overall - a.overall).slice(0, 18).map((p) => (
+                  <div key={p.id} className="flex items-center gap-2">
+                    <span className="min-w-0 flex-1 truncate text-sm">{p.name}</span>
+                    <input type="number" min={1} max={99} value={club.numbers?.[p.id] ?? ""} placeholder="—"
+                           onChange={async (e) => { const v = e.target.value === "" ? null : Number(e.target.value); setNumMsg(await setShirtNumber(p.id, v)); }}
+                           className="w-16 rounded-lg border border-white/10 bg-transparent px-2 py-1.5 text-center text-sm" />
+                    {club.numbers?.[p.id] && p.careerTotals.apps >= 30 && (
+                      <button onClick={async () => setNumMsg(await retireShirtNumber(p.id))} className="rounded-lg border border-amber-500/40 px-2 py-1.5 text-[10px] font-bold text-amber-700">Retirar</button>
+                    )}
+                  </div>
+                ))}
+              </div>
+              {numMsg && <p className="mt-2 text-xs text-rose-600">{numMsg}</p>}
             </Card>
 
             <Card title="🎟️ Programa de socios" subtitle="Cuota anual por socio: más cara, menos socios">

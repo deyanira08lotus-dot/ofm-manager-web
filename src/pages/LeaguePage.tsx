@@ -46,7 +46,7 @@ export default function LeaguePage() {
   const {
     club, players, world, inWorld, offersIn, offersOut, simulating, matches, rankings,
     startLiveMatch, startLiveFriendly, liveMatch, kickoffWorld,
-    makeUserOffer, respondUserOffer, refreshOffers,
+    makeUserOffer, respondUserOffer, refreshOffers, answerRivalPress,
   } = useGame();
 
   const [tab, setTab] = useState<(typeof TABS)[number]["key"]>("clasificacion");
@@ -229,6 +229,18 @@ export default function LeaguePage() {
               <p className="mt-0.5 text-white/50">{st.desc}</p>
               <p className="mt-1.5 text-turf-300"><b>Cómo ganarle:</b> {st.tip}</p>
               <p className="mt-1.5 text-white/55">🎙️ <b>{coachNameOf(rival.id)}</b>: «{coachQuote(rival.id, "pre", next?.id ?? "")}»</p>
+              {next && (club?.pressReply?.fixtureId === next.id ? (
+                <p className="mt-2 rounded-lg bg-white/6 px-2.5 py-2 text-white/70">🎤 {club!.pressReply!.text}</p>
+              ) : (
+                <div className="mt-2">
+                  <p className="mb-1 text-white/45">¿Qué respondes a la prensa?</p>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {([["humilde", "🙏 Humilde"], ["responder", "😤 Responder"], ["ignorar", "🤐 Ignorar"]] as const).map(([k, l]) => (
+                      <button key={k} onClick={() => answerRivalPress(next.id, k)} className="rounded-lg border border-white/10 bg-white/5 py-1.5 font-bold">{l}</button>
+                    ))}
+                  </div>
+                </div>
+              ))}
             </div>
           );
         })()}

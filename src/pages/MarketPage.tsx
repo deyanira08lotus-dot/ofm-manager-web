@@ -2,7 +2,7 @@
  * src/pages/MarketPage.tsx — Mercado de fichajes (FASE 4).
  * Escaparate con búsqueda avanzada, negociación, ventas, cesiones y renovaciones.
  */
-import { isWinterWindow, agentsFor, negotiateWithAgent } from "@/game/market";
+import { isWinterWindow, windowEndsIn, isClosingWindow, agentsFor, negotiateWithAgent } from "@/game/market";
 import { useEffect, useMemo, useState } from "react";
 import {
   ArrowRightLeft, Check, Filter, Handshake, Inbox, Loader2, Search, SlidersHorizontal, Tag, TrendingUp, X,
@@ -180,6 +180,12 @@ export default function MarketPage() {
       )}
 
       {/* ------------------------- BUSCAR ------------------------- */}
+      {windowEndsIn() !== null && (
+        <p className={`rounded-xl border px-4 py-2.5 text-sm ${isClosingWindow() ? "border-rose-500/40 bg-rose-500/10 text-rose-700" : "border-white/10 bg-white/5 text-white/60"}`}>
+          {isClosingWindow() ? "⏰ ¡El mercado cierra en " : "🗓️ Ventana de mercado abierta: cierra en "}<b>{Math.max(1, Math.round(windowEndsIn()! / 3))} día{Math.round(windowEndsIn()! / 3) > 1 ? "s" : ""} reales</b>
+          {isClosingWindow() ? ". Hay ofertas relámpago: algunos traspasos salen un 15% más baratos." : "."}
+        </p>
+      )}
       {isWinterWindow() && (
         <p className="rounded-xl border border-sky-500/30 bg-sky-500/10 px-4 py-2.5 text-sm text-sky-700">❄️ <b>Mercado de invierno abierto</b>: hay más jugadores en el escaparate y los traspasos salen un 12% más baratos. Se cierra a fin de enero.</p>
       )}

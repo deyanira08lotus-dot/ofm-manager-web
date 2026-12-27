@@ -95,7 +95,7 @@ import {
   type PrivateLeague, type FriendlyChallenge, type FriendlyRating, type LiveChatMsg, type LiveSession, type ManagerCup, type UserTransferOffer, type WorldLeague,
 } from "@/game/multiplayer";
 import { SQUAD_MAX } from "@/game/market";
-import { uid } from "@/game/rng";
+import { uid, Rng } from "@/game/rng";
 import { gameNow } from "@/game/time";
 import type { Fixture } from "@/game/league";
 import { applyAbsentPlan, PRESET_PATCH } from "@/game/absent";
@@ -142,6 +142,9 @@ interface GameState {
   upgradeFacility(key: string): Promise<string | null>;
   setTicketPrice(price: number): Promise<void>;
   setChant(key: string): Promise<void>;
+  setShirtNumber(playerId: string, n: number | null): Promise<string | null>;
+  retireShirtNumber(playerId: string): Promise<string | null>;
+  answerRivalPress(fixtureId: string, choice: "humilde" | "responder" | "ignorar"): Promise<string>;
   setMemberFee(fee: number): Promise<void>;
   setMentor(youngId: string, mentorId: string | null): Promise<string | null>;
   penaltyPractice(playerId: string, scored: number): Promise<string | null>;
@@ -1395,6 +1398,53 @@ export function GameProvider({ children }: { children: ReactNode }) {
         setClub(updated);
         await backend.saveClub(updated);
         return null;
+      },
+
+      async setShirtNumber(playerId, n) {
+        if (!club) return "Sin club";
+        const nums = { ...(club.numbers ?? {}) };
+        if (n === null) delete nums[playerId];
+        else {
+          if (n < 1 || n > 99) return "El dorsal va del 1 al 99.";
+          if ((club.retiredNumbers ?? []).some((r) => r.number === n)) return `El ${n} está retirado en honor de una leyenda.`;
+          if (Object.entries(nums).some(([id, v]) => v === n && id !== playerId)) return `El ${n} ya lo usa otro jugador.`;
+          nums[playerId] = n;
+        }
+        const updated = { ...club, numbers: nums, updatedAt: Date.now() };
+        setClub(updated);
+        await backend.saveClub(updated);
+        return null;
+      },
+
+      async retireShirtNumber(playerId) {
+        if (!club) return "Sin club";
+        const p = rawPlayers.find((x) => x.id === playerId);
+        const n = club.numbers?.[playerId];
+        if (!p || !n) return "Primero asígnale un dorsal.";
+        if (p.careerTotals.apps < 30) return "Solo se retira el número a quien lleva 30 partidos o más.";
+        const nums = { ...(club.numbers ?? {}) };
+        delete nums[playerId];
+        const updated = { ...club, numbers: nums, retiredNumbers: [...(club.retiredNumbers ?? []), { number: n, name: p.name }], updatedAt: Date.now() };
+        setClub(updated);
+        await backend.saveClub(updated);
+        return null;
+      },
+
+      async answerRivalPress(fixtureId, choice) {
+        if (!club) return "Sin club";
+        if (club.pressReply?.fixtureId === fixtureId) return "Ya respondiste antes de este partido.";
+        const roll = new Rng(`press:${fixtureId}:${choice}`).float(0, 1);
+        let d = 0, text = "";
+        if (choice === "humilde") { d = 3; text = "Tu respuesta humilde cae bien: el vestuario se concentra (+3 de moral)."; }
+        else if (choice === "responder") {
+          if (roll < 0.7) { d = 6; text = "¡Le respondes con clase y el vestuario se motiva! (+6 de moral)"; }
+          else { d = -4; text = "La respuesta suena arrogante y el vestuario se pone nervioso (-4 de moral)."; }
+        } else { d = 0; text = "Decides no entrar en el juego. Sin cambios."; }
+        if (d !== 0) setRawPlayers((prev) => prev.map((p) => ({ ...p, morale: Math.max(5, Math.min(99, p.morale + d)) })));
+        const updated = { ...club, pressReply: { fixtureId, choice, text }, updatedAt: Date.now() };
+        setClub(updated);
+        await backend.saveClub(updated);
+        return text;
       },
 
       async setChant(key) {

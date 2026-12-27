@@ -132,6 +132,22 @@ export function isWinterWindow(now: Date = gameNow()): boolean {
   return (m === 11 && d >= 15) || m === 0;
 }
 
+/** Ventana de mercado abierta y días de juego que le quedan (verano: jul-ago; invierno: 15 dic-ene) */
+export function windowEndsIn(now: Date = gameNow()): number | null {
+  const y = now.getUTCFullYear(), m = now.getUTCMonth();
+  let end: Date | null = null;
+  if (m === 6 || m === 7) end = new Date(Date.UTC(y, 8, 1));
+  else if (m === 11 && now.getUTCDate() >= 15) end = new Date(Date.UTC(y + 1, 1, 1));
+  else if (m === 0) end = new Date(Date.UTC(y, 1, 1));
+  return end ? Math.max(0, Math.ceil((end.getTime() - now.getTime()) / 86400000)) : null;
+}
+
+/** Últimos 9 días de juego (≈3 reales) de la ventana: ofertas relámpago */
+export function isClosingWindow(now: Date = gameNow()): boolean {
+  const d = windowEndsIn(now);
+  return d !== null && d <= 9;
+}
+
 export function marketPeriod(now: Date = gameNow()): number {
   return Math.floor(now.getTime() / (MARKET_PERIOD_DAYS * 86400000));
 }
@@ -167,6 +183,7 @@ export function generateListings(params: {
   const positions: PositionCode[] = ["GK", "GK", "CB", "CB", "CB", "LB", "RB", "DM", "DM", "CM", "CM", "CM", "AM", "LW", "RW", "ST", "ST", "ST"];
 
   const winter = isWinterWindow();
+  const closing = isClosingWindow();
   for (let i = 0; i < LISTINGS_PER_PERIOD + (winter ? 8 : 0); i++) {
     const kind: ListingKind = rng.weighted([
       ["transfer", 62],
@@ -211,7 +228,7 @@ export function generateListings(params: {
       player,
       kind,
       sellerName: kind === "free" ? "Agente libre" : `${rng.pick(CLUB_A)} ${rng.pick(CLUB_B)}`,
-      askingPrice: Math.round((askingPriceFor(player, kind, rng) * (winter && kind === "transfer" ? 0.88 : 1)) / 5000) * 5000,
+      askingPrice: Math.round((askingPriceFor(player, kind, rng) * (winter && kind === "transfer" ? 0.88 : 1) * (closing && kind === "transfer" && i % 3 === 0 ? 0.85 : 1)) / 5000) * 5000,
       wageDemand: wageDemandFor(player, rng),
       contractYears: rng.int(2, 5),
       interest,

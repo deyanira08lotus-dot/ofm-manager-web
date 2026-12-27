@@ -269,6 +269,11 @@ export interface Club {
   recent?: string;
   /** Segunda equipación: colores de la camiseta visitante */
   awayColors?: { primary: string; secondary: string };
+  /** Dorsales por jugador y números retirados */
+  numbers?: Record<string, number>;
+  retiredNumbers?: { number: number; name: string }[];
+  /** Respuesta a la rueda de prensa previa de un partido */
+  pressReply?: { fixtureId: string; choice: string; text: string };
   /** Programa de socios: cuota anual por socio */
   memberFee?: number;
   /** Tutorías: canterano -> veterano que lo apadrina */
