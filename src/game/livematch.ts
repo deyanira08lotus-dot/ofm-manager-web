@@ -20,7 +20,7 @@ import type {
   ConditionUpdate, MatchEvent, MatchPlayerLine, MatchResult, MatchSideResult,
   MatchTeamInput, MatchTeamStats, StatUpdate,
 } from "./match";
-import { teamPower } from "./match";
+import { teamPower, type ShotMark } from "./match";
 import { POSITION_MAP } from "./data/traits";
 import { Rng, clamp } from "./rng";
 
@@ -120,6 +120,8 @@ export interface LivePlay {
   side: Side;
   route: PlayRoute;
   outcome: "none" | "goal" | "save" | "miss" | "corner";
+  /** Jugada a balón parado, si la hubo */
+  set?: "corner" | "freekick" | "penalty";
   shooterId?: string;
   assisterId?: string;
   keeperId?: string;
@@ -408,7 +410,7 @@ export function advanceLive(state: LiveMatchState, toMinute: number): AdvanceRes
 
       // Faltas y tarjetas (la presión alta genera más)
       if (rng.chance(0.05 + tactics.pressing / 2400 + power[side].aggression / 4200)) {
-        resolveCard(next, side, minute, rng, push);
+        resolveCard(next, side, minute, rng, push, power);
       }
 
       // Lesiones
@@ -560,6 +562,7 @@ function resolveChance(
     if (rng.chance(0.35)) {
       state.stats[side].corners++;
       state.plays.push({ minute, side, route, outcome: "corner", shooterId: shooter.player.id });
+      resolveSetPiece(state, side, minute, rng, power, push, "corner");
     } else {
       state.plays.push({ minute, side, route, outcome: "miss", shooterId: shooter.player.id });
       if (rng.chance(0.3)) {
@@ -609,12 +612,119 @@ function resolveChance(
   }
 }
 
+/** Gol a balón parado: marcador, estadísticas y momentum */
+function scoreSetPiece(
+  state: LiveMatchState, side: Side, shooter: LivePlayerState, assister: LivePlayerState | null,
+  minute: number, push: (e: Omit<MatchEvent, "score">) => void, text: string, set: "corner" | "freekick" | "penalty"
+) {
+  const foe: Side = side === "home" ? "away" : "home";
+  state.plays ??= [];
+  state.goals[side]++;
+  shooter.goals++;
+  if (assister) assister.assists++;
+  onPitchPlayers(state, foe).forEach((s) => {
+    if (groupOf(s.player) === "DEF" || s.player.position === "GK") s.conceded++;
+  });
+  state.momentum = clamp(state.momentum + (side === state.userSide ? 14 : -14), -100, 100);
+  state.plays.push({ minute, side, route: "centro", outcome: "goal", set, shooterId: shooter.player.id, assisterId: assister?.player.id });
+  push({ minute, type: "goal", side, playerName: shooter.player.name, secondName: assister?.player.name, text });
+}
+
+/**
+ * Balón parado: córner (cabezazo), tiro libre directo o penal.
+ * Se resuelve con el mismo RNG determinista del partido.
+ */
+function resolveSetPiece(
+  state: LiveMatchState, side: Side, minute: number, rng: Rng, power: Powers,
+  push: (e: Omit<MatchEvent, "score">) => void, kind: "corner" | "freekick" | "penalty"
+) {
+  const foe: Side = side === "home" ? "away" : "home";
+  const field = onPitchPlayers(state, side).filter((s) => s.player.position !== "GK");
+  const gk = onPitchPlayers(state, foe).find((s) => s.player.position === "GK");
+  if (!field.length) return;
+  state.plays ??= [];
+
+  if (kind === "corner") {
+    if (!rng.chance(0.45)) return; // la mayoría de córners los despeja la defensa
+    const header = rng.weighted(field.map((s) => {
+      const g = groupOf(s.player);
+      return [s, (g === "DEF" ? 2.2 : g === "DEL" ? 2.6 : 0.8) * (0.4 + s.player.attributes.heading / 80)] as const;
+    }));
+    const takers = field.filter((s) => s.player.id !== header.player.id);
+    const taker = takers.length ? rng.weighted(takers.map((s) => [s, 0.4 + (s.player.attributes.setPieces + s.player.attributes.crossing) / 120] as const)) : null;
+    state.stats[side].shots++;
+    const q = clamp(0.1 + (power[side].att - power[foe].def) / 700 + (header.player.attributes.heading - 65) / 600, 0.04, 0.3);
+    state.stats[side].xg = Math.round((state.stats[side].xg + q) * 100) / 100;
+    if (!rng.chance(0.55)) {
+      state.plays.push({ minute, side, route: "centro", outcome: "miss", set: "corner", shooterId: header.player.id });
+      push({ minute, type: "miss", side, playerName: header.player.name, text: `Córner: cabecea ${header.player.name} y la manda por encima del travesaño.` });
+      return;
+    }
+    state.stats[side].onTarget++;
+    if (rng.chance(clamp(q * 1.6, 0.08, 0.4))) {
+      scoreSetPiece(state, side, header, taker, minute, push,
+        taker ? `¡GOL de cabeza de ${header.player.name}! Gran córner de ${taker.player.name}.` : `¡GOL de cabeza de ${header.player.name} tras el córner!`, "corner");
+    } else {
+      state.plays.push({ minute, side, route: "centro", outcome: "save", set: "corner", shooterId: header.player.id, keeperId: gk?.player.id });
+      if (gk) push({ minute, type: "save", side: foe, playerName: gk.player.name, secondName: header.player.name, text: `¡${gk.player.name} se estira y desvía el cabezazo de ${header.player.name}!` });
+    }
+    return;
+  }
+
+  if (kind === "freekick") {
+    const taker = rng.weighted(field.map((s) => [s, 0.3 + Math.pow(((s.player.attributes.setPieces * 0.6 + s.player.attributes.longShots * 0.4) + s.player.attributes.vision) / 100, 3)] as const));
+    state.stats[side].shots++;
+    state.stats[side].xg = Math.round((state.stats[side].xg + 0.07) * 100) / 100;
+    const r = rng.next();
+    const skill = ((taker.player.attributes.setPieces * 0.6 + taker.player.attributes.longShots * 0.4) - 60) / 600;
+    if (r < 0.35) {
+      state.plays.push({ minute, side, route: "largo", outcome: "miss", set: "freekick", shooterId: taker.player.id });
+      push({ minute, type: "miss", side, playerName: taker.player.name, text: `Tiro libre de ${taker.player.name}: se va por encima del arco.` });
+      return;
+    }
+    if (r < 0.5) {
+      state.plays.push({ minute, side, route: "largo", outcome: "miss", set: "freekick", shooterId: taker.player.id });
+      push({ minute, type: "miss", side, playerName: taker.player.name, text: `Tiro libre de ${taker.player.name}: choca en la barrera.` });
+      return;
+    }
+    state.stats[side].onTarget++;
+    if (rng.chance(clamp(0.13 + skill - (gk ? (gk.player.attributes.reflexes - 70) / 500 : 0), 0.05, 0.3))) {
+      scoreSetPiece(state, side, taker, null, minute, push, `¡GOLAZO de tiro libre de ${taker.player.name}!`, "freekick");
+    } else {
+      state.plays.push({ minute, side, route: "largo", outcome: "save", set: "freekick", shooterId: taker.player.id, keeperId: gk?.player.id });
+      if (gk) push({ minute, type: "save", side: foe, playerName: gk.player.name, secondName: taker.player.name, text: `¡${gk.player.name} controla el tiro libre de ${taker.player.name}!` });
+    }
+    return;
+  }
+
+  // Penal
+  const taker = rng.weighted(field.map((s) => [s, 0.3 + Math.pow(((s.player.attributes.finishing + s.player.attributes.composure) / 2) / 70, 3)] as const));
+  state.stats[side].shots++;
+  state.stats[side].xg = Math.round((state.stats[side].xg + 0.76) * 100) / 100;
+  push({ minute, type: "info", side, playerName: taker.player.name, text: `¡PENAL para ${side === "home" ? state.teams.home.name : state.teams.away.name}! Se prepara ${taker.player.name}.` });
+  const skill = (taker.player.attributes.finishing * 0.45 + taker.player.attributes.composure * 0.55);
+  const gkSkill = gk ? (gk.player.attributes.reflexes * 0.5 + gk.player.attributes.oneOnOne * 0.5) : 55;
+  const pr = clamp(0.77 + (skill - 70) / 240 - (gkSkill - 70) / 360, 0.55, 0.9);
+  if (rng.chance(pr)) {
+    state.stats[side].onTarget++;
+    scoreSetPiece(state, side, taker, null, minute, push, `¡GOL de penal de ${taker.player.name}!`, "penalty");
+  } else if (rng.chance(0.6) && gk) {
+    state.stats[side].onTarget++;
+    state.plays.push({ minute, side, route: "centro", outcome: "save", set: "penalty", shooterId: taker.player.id, keeperId: gk.player.id });
+    push({ minute, type: "save", side: foe, playerName: gk.player.name, secondName: taker.player.name, text: `¡${gk.player.name} ATAJA el penal de ${taker.player.name}!` });
+  } else {
+    state.plays.push({ minute, side, route: "centro", outcome: "miss", set: "penalty", shooterId: taker.player.id });
+    push({ minute, type: "miss", side, playerName: taker.player.name, text: `${taker.player.name} falla el penal: la pelota se va afuera.` });
+  }
+}
+
 function resolveCard(
   state: LiveMatchState,
   side: Side,
   minute: number,
   rng: Rng,
-  push: (e: Omit<MatchEvent, "score">) => void
+  push: (e: Omit<MatchEvent, "score">) => void,
+  power?: Powers
 ) {
   const players = onPitchPlayers(state, side).filter((s) => s.player.position !== "GK");
   if (!players.length) return;
@@ -640,6 +750,14 @@ function resolveCard(
     } else {
       push({ minute, type: "card", side, playerName: offender.player.name, text: `Tarjeta amarilla para ${offender.player.name}.` });
     }
+  }
+
+  // La falta da un balón parado al rival: penal (dentro del área) o tiro libre cercano
+  if (power) {
+    const foe: Side = side === "home" ? "away" : "home";
+    const r = rng.next();
+    if (r < 0.012) resolveSetPiece(state, foe, minute, rng, power, push, "penalty");
+    else if (r < 0.14) resolveSetPiece(state, foe, minute, rng, power, push, "freekick");
   }
 }
 
@@ -866,7 +984,39 @@ export function buildResult(state: LiveMatchState): MatchResult {
     statUpdates,
     ...(state.shootout ? { penalties: { home: state.shootout.home, away: state.shootout.away, winner: state.shootout.winner } } : {}),
     duration: state.endMinute ?? 90,
+    shotMap: buildShotMap(state),
   };
+}
+
+/** Posición aproximada de cada remate según la vía de ataque (determinista a partir del minuto y el rematador) */
+function buildShotMap(state: LiveMatchState): ShotMark[] {
+  const names = new Map<string, string>();
+  for (const side of ["home", "away"] as Side[]) for (const s of Object.values(state.squads[side])) names.set(s.player.id, s.player.name);
+  const out: ShotMark[] = [];
+  for (const p of state.plays ?? []) {
+    if (p.outcome === "none" || p.outcome === "corner") continue;
+    let h = 0;
+    for (const ch of `${p.minute}${p.shooterId ?? ""}${p.side}`) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+    const r1 = (h % 1000) / 1000;
+    const r2 = ((h >>> 10) % 1000) / 1000;
+    // distancia al arco (0 = línea de gol) y apertura lateral
+    let depth = 6 + r1 * 22;
+    let lateral = 50 + (r2 - 0.5) * 36;
+    if (p.route === "bandas") lateral = r2 < 0.5 ? 22 + r2 * 20 : 68 + (r2 - 0.5) * 20;
+    else if (p.route === "largo") depth = 22 + r1 * 14;
+    if (p.set === "penalty") { depth = 11; lateral = 50; }
+    else if (p.set === "freekick") { depth = 17 + r1 * 8; }
+    else if (p.set === "corner") { depth = 4 + r1 * 8; lateral = 40 + r2 * 20; }
+    const attacksRight = p.side === "home";
+    out.push({
+      minute: p.minute, side: p.side,
+      x: Math.round((attacksRight ? 100 - depth : depth) * 10) / 10,
+      y: Math.round(lateral * 10) / 10,
+      outcome: p.outcome, ...(p.set ? { set: p.set } : {}),
+      ...(p.shooterId && names.get(p.shooterId) ? { player: names.get(p.shooterId) } : {}),
+    });
+  }
+  return out;
 }
 
 /* ------------------------------------------------------------------ */

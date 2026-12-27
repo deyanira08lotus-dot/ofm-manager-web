@@ -270,6 +270,7 @@ export default function MatchPage({ matchId }: { matchId?: string }) {
 
         {/* Estadísticas */}
         <div className="space-y-5">
+          {finished && match.shotMap && match.shotMap.length > 0 && <ShotMapCard match={match} />}
           <Card title="Estadísticas del partido">
             <div className="space-y-3">
               <StatRow label="Posesión %" home={match.home.stats.possession} away={match.away.stats.possession} />
@@ -315,5 +316,57 @@ export default function MatchPage({ matchId }: { matchId?: string }) {
         <LineupTable side={tab === "local" ? match.home : match.away} />
       </Card>
     </div>
+  );
+}
+
+
+/** Mapa de remates y presión por tramos (solo partidos dirigidos en directo) */
+function ShotMapCard({ match }: { match: MatchResult }) {
+  const shots = match.shotMap ?? [];
+  const total = match.duration ?? 90;
+  const blocks = Math.ceil(total / 15);
+  const perBlock = Array.from({ length: blocks }, (_, i) => ({
+    home: shots.filter((s) => s.side === "home" && s.minute > i * 15 && s.minute <= (i + 1) * 15).length,
+    away: shots.filter((s) => s.side === "away" && s.minute > i * 15 && s.minute <= (i + 1) * 15).length,
+  }));
+  const max = Math.max(1, ...perBlock.flatMap((b) => [b.home, b.away]));
+  const color = (o: string) => (o === "goal" ? "#facc15" : o === "save" ? "#38bdf8" : "#94a3b8");
+  return (
+    <Card title="Mapa de remates" subtitle={`${match.home.name} → derecha · ${match.away.name} → izquierda`}>
+      <svg viewBox="0 0 100 64" className="w-full rounded-xl bg-emerald-900/40">
+        <g stroke="rgba(255,255,255,.25)" strokeWidth=".35" fill="none">
+          <rect x="1" y="1" width="98" height="62" />
+          <line x1="50" y1="1" x2="50" y2="63" />
+          <circle cx="50" cy="32" r="7" />
+          <rect x="1" y="16" width="14" height="32" />
+          <rect x="85" y="16" width="14" height="32" />
+        </g>
+        {shots.map((s, i) => (
+          <circle key={i} cx={1 + (s.x / 100) * 98} cy={1 + (s.y / 100) * 62} r={s.outcome === "goal" ? 2.3 : 1.5}
+                  fill={color(s.outcome)} fillOpacity={s.side === "home" ? 0.9 : 0.55}
+                  stroke={s.side === "home" ? "#fff" : "#0f172a"} strokeWidth=".4">
+            <title>{`${s.minute}' ${s.player ?? ""}${s.set ? ` (${s.set === "penalty" ? "penal" : s.set === "freekick" ? "tiro libre" : "córner"})` : ""}`}</title>
+          </circle>
+        ))}
+      </svg>
+      <div className="mt-2 flex flex-wrap gap-3 text-[11px] text-white/55">
+        <span className="flex items-center gap-1"><i className="inline-block h-2.5 w-2.5 rounded-full" style={{ background: "#facc15" }} />Gol</span>
+        <span className="flex items-center gap-1"><i className="inline-block h-2.5 w-2.5 rounded-full" style={{ background: "#38bdf8" }} />Atajado</span>
+        <span className="flex items-center gap-1"><i className="inline-block h-2.5 w-2.5 rounded-full" style={{ background: "#94a3b8" }} />Fuera</span>
+        <span className="text-white/35">Posición aproximada</span>
+      </div>
+      <p className="mt-3 text-xs font-semibold text-white/60">Remates por tramo de 15 min</p>
+      <div className="mt-1.5 space-y-1">
+        {perBlock.map((b, i) => (
+          <div key={i} className="flex items-center gap-2 text-[10px] text-white/45">
+            <span className="w-12 shrink-0">{i * 15}–{Math.min(total, (i + 1) * 15)}'</span>
+            <div className="flex h-3 flex-1 justify-end"><div className="h-full rounded-l bg-sky-400/70" style={{ width: `${(b.away / max) * 100}%` }} /></div>
+            <div className="h-3 w-px bg-white/20" />
+            <div className="flex h-3 flex-1"><div className="h-full rounded-r bg-emerald-400/70" style={{ width: `${(b.home / max) * 100}%` }} /></div>
+            <span className="w-8 shrink-0 text-right">{b.away}-{b.home}</span>
+          </div>
+        ))}
+      </div>
+    </Card>
   );
 }

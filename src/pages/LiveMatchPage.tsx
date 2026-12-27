@@ -38,6 +38,7 @@ export default function LiveMatchPage() {
   const etShown = useRef<string | null>(null);
   const crowd = useRef<Crowd | null>(null);
   const seenPlays = useRef(0);
+  const seenEvents = useRef(0);
   const [sound, setSound] = useState<boolean>(() => {
     try { return localStorage.getItem("fm.crowd") === "1"; } catch { return false; }
   });
@@ -109,16 +110,25 @@ export default function LiveMatchPage() {
 
   useEffect(() => {
     const c = crowd.current;
-    if (!liveMatch || !c || !c.running) { seenPlays.current = liveMatch?.plays?.length ?? 0; return; }
+    if (!liveMatch || !c || !c.running) { seenPlays.current = liveMatch?.plays?.length ?? 0; seenEvents.current = liveMatch?.events.length ?? 0; return; }
     const plays = liveMatch.plays ?? [];
     const fresh = plays.slice(seenPlays.current);
     seenPlays.current = plays.length;
     if (fresh.length > 3) return; // salto grande (+5 min, final): sin ruido
     for (const pl of fresh) {
-      if (pl.outcome === "goal") c.roar();
+      if (pl.set !== "penalty") c.thud(pl.outcome === "goal" ? 1 : 0.7);
+      if (pl.outcome === "goal") { c.roar(); if (pl.side === liveMatch.viewSide || pl.side === liveMatch.userSide) c.drums(); }
       else if (pl.outcome === "save" || pl.outcome === "corner") c.gasp();
       else if (pl.outcome === "miss") c.groan();
     }
+    const evs = liveMatch.events;
+    const freshEv = evs.slice(seenEvents.current);
+    seenEvents.current = evs.length;
+    if (freshEv.length <= 3) {
+      if (freshEv.some((e) => e.text.includes("PENAL para"))) c.penalty();
+      else if (freshEv.some((e) => e.type === "card")) c.foul();
+    }
+    if (liveMatch.minute === 46 && !liveMatch.finished) c.whistle(false);
     if (liveMatch.minute === 45 || liveMatch.minute === 90 || liveMatch.finished) c.whistle(liveMatch.finished);
     c.setIntensity(Math.min(1, (Math.abs(liveMatch.momentum) / 100) + (liveMatch.minute > 75 ? 0.25 : 0)));
   }, [liveMatch]);

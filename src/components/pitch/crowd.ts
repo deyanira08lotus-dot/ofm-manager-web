@@ -93,4 +93,53 @@ export class Crowd {
     o.start(t);
     o.stop(t + dur + 0.05);
   }
+
+  /** Golpe de balón: remate o despeje */
+  thud(strength = 1) {
+    if (!this.ctx) return;
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+    const o = ctx.createOscillator();
+    const g = ctx.createGain();
+    o.type = "sine";
+    o.frequency.setValueAtTime(150, t);
+    o.frequency.exponentialRampToValueAtTime(45, t + 0.12);
+    g.gain.setValueAtTime(0.22 * strength, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
+    o.connect(g).connect(ctx.destination);
+    o.start(t);
+    o.stop(t + 0.2);
+  }
+
+  /** Bombo de la hinchada tras un gol: ritmo de 8 golpes */
+  drums() {
+    if (!this.ctx) return;
+    const ctx = this.ctx;
+    const t0 = ctx.currentTime + 0.4;
+    for (let i = 0; i < 8; i++) {
+      const t = t0 + i * 0.38;
+      const o = ctx.createOscillator();
+      const g = ctx.createGain();
+      o.type = "sine";
+      o.frequency.setValueAtTime(110, t);
+      o.frequency.exponentialRampToValueAtTime(48, t + 0.18);
+      g.gain.setValueAtTime(i % 4 === 0 ? 0.26 : 0.16, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
+      o.connect(g).connect(ctx.destination);
+      o.start(t);
+      o.stop(t + 0.26);
+    }
+  }
+
+  /** Doble silbato: falta o tarjeta */
+  foul() {
+    this.whistle(false);
+    window.setTimeout(() => this.whistle(false), 260);
+  }
+
+  /** Pitido de penal: largo y con suspenso */
+  penalty() {
+    this.whistle(true);
+    this.swell(0.06, 0.4, 2.5, 600);
+  }
 }
