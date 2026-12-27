@@ -20,7 +20,7 @@ import {
 import { formatGameDate, realTimeUntil, gameNow } from "@/game/time";
 import { navigate } from "@/lib/router";
 
-const CUP_KINDS: CupKind[] = ["nacional", "supercopa", "internacional"];
+const CUP_KINDS: CupKind[] = ["nacional", "supercopa", "internacional", "verano"];
 const WEEKDAYS = ["L", "M", "X", "J", "V", "S", "D"];
 
 type DayEvent = {

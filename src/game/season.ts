@@ -134,12 +134,20 @@ export function ageSquad(players: Player[], seasonId: string, trainingLevel: num
       trophies: p.careerTotals.trophies,
     };
 
+    // Trayectoria: punto inicial (primera vez) + línea de la temporada que se cierra
+    const log = [...(p.seasonLog ?? [{ seasonId: "inicio", age: p.age, clubId: p.clubId ?? "", apps: 0, goals: 0, assists: 0, avgRating: 0, overall: Math.round(p.overall * 10) / 10 }])];
+    log.push({
+      seasonId, age, clubId: p.clubId ?? "", apps: p.stats.apps, goals: p.stats.goals, assists: p.stats.assists,
+      avgRating: Math.round(p.stats.avgRating * 10) / 10, overall: Math.round(overall * 10) / 10,
+    });
+
     out.push({
       ...p,
       age,
       overall,
       attributes,
       careerTotals,
+      seasonLog: log.slice(-21),
       experience: clamp(p.experience + rng.int(2, 6)),
       value: Math.round(p.value * (age <= 24 ? 1.12 : age <= 28 ? 0.98 : age <= 31 ? 0.74 : 0.5)),
       form: clamp(rng.gauss(58, 9, 35, 85), 0, 100),
@@ -187,6 +195,22 @@ export function seasonPrize(position: number, teams: number, division: number): 
   return Math.round((pool * factor) / 50_000) * 50_000;
 }
 
+export const PROMO_SPOTS = 2;
+export const RELEG_SPOTS = 2;
+export type Zone = "ascenso" | "descenso" | "titulo" | null;
+
+/** Zona de la tabla según la división: 0 = primer puesto */
+export function zoneOf(division: number, index: number, total: number): Zone {
+  if (division > 1 && index < PROMO_SPOTS) return "ascenso";
+  if (division === 1 && index === 0) return "titulo";
+  if (division < 4 && index >= total - RELEG_SPOTS) return "descenso";
+  return null;
+}
+
+/** Dinero extra por ascender (por división alcanzada) y ayuda al descender */
+export const PROMOTION_BONUS = 1_500_000;
+export const PARACHUTE = 900_000;
+
 export interface RolloverResult {
   club: Club;
   players: Player[];
@@ -227,15 +251,30 @@ export function rolloverSeason(params: {
   }
 
   // Ascensos y descensos
-  const promoted = position > 0 && position <= 2 && club.division > 1;
-  const relegated = position >= teams - 1 && club.division < 4;
+  const promoted = position > 0 && position <= PROMO_SPOTS && club.division > 1;
+  const relegated = position > teams - RELEG_SPOTS && club.division < 4;
   if (promoted) {
     club.division -= 1;
     club.reputation = clamp(club.reputation + 8, 1, 100);
+    club.finances.balance += PROMOTION_BONUS;
+    club.board.confidence = Math.min(100, club.board.confidence + 10);
+    club.fanbase.satisfaction = Math.min(100, club.fanbase.satisfaction + 8);
+    club.finances.ledger = [
+      { date: now.toISOString(), concept: `Premio por el ascenso a División ${club.division}`, amount: PROMOTION_BONUS, type: "in" as const },
+      ...club.finances.ledger,
+    ].slice(0, 40);
     club.trophies = [...club.trophies, { competition: `Ascenso a División ${club.division}`, season: closingSeason }];
   } else if (relegated) {
     club.division += 1;
     club.reputation = clamp(club.reputation - 6, 1, 100);
+    club.board.confidence = Math.max(0, club.board.confidence - 20);
+    club.fanbase.satisfaction = Math.max(5, club.fanbase.satisfaction - 12);
+    // Ayuda económica por descender, para poder reconstruir el equipo
+    club.finances.balance += PARACHUTE;
+    club.finances.ledger = [
+      { date: now.toISOString(), concept: "Ayuda por descenso (paracaídas)", amount: PARACHUTE, type: "in" as const },
+      ...club.finances.ledger,
+    ].slice(0, 40);
   }
   if (position === 1) {
     club.trophies = [...club.trophies, { competition: league?.name ?? "Liga", season: closingSeason }];

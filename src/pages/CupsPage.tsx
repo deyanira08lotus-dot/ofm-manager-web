@@ -54,7 +54,7 @@ export default function CupsPage() {
 
       {/* Selector de competición */}
       <div className="fm-scroll-x flex gap-2 overflow-x-auto pb-1">
-        {(["nacional", "supercopa", "internacional"] as CupKind[]).map((k) => {
+        {(["nacional", "supercopa", "internacional", "verano"] as CupKind[]).map((k) => {
           const c = competitions[k];
           const disabled = !c;
           return (
@@ -63,10 +63,10 @@ export default function CupsPage() {
                       disabled ? "border-white/8 opacity-45" :
                       kind === k ? "border-turf-500/60 bg-turf-500/12" : "border-white/10 hover:bg-white/5"}`}>
               <p className={`flex items-center gap-1.5 text-sm font-bold ${kind === k && !disabled ? "text-turf-300" : "text-white/70"}`}>
-                {CUP_ICON[k]} {k === "nacional" ? "Copa Nacional" : k === "supercopa" ? "Supercopa" : "Internacional"}
+                {CUP_ICON[k]} {k === "nacional" ? "Copa Nacional" : k === "supercopa" ? "Supercopa" : k === "verano" ? "Copa de Verano" : "Internacional"}
               </p>
               <p className="text-[10px] text-white/40">
-                {!c ? (k === "internacional" ? "Requiere 45 de reputación" : "Requiere un título previo") :
+                {!c ? (k === "internacional" ? "Requiere 45 de reputación" : k === "verano" ? "Solo en pretemporada (jul-ago)" : "Requiere un título previo") :
                  c.championId === club.id ? "¡Campeón!" :
                  c.status === "eliminado" || c.status === "finalizada" ? "Finalizada" :
                  roundName(c.round, c.totalRounds)}
@@ -84,6 +84,8 @@ export default function CupsPage() {
         <EmptyState icon={<Lock />} title="Competición no clasificada"
                     text={kind === "internacional"
                       ? "Necesitas al menos 45 puntos de reputación de club para clasificarte a la Copa Intercontinental."
+                      : kind === "verano"
+                      ? "La Copa de Verano es un mini torneo de 4 equipos que solo se juega en la pretemporada (julio y agosto de juego)."
                       : "La Supercopa solo se disputa si el club ganó un título la temporada anterior."} />
       ) : (
         <>

@@ -18,6 +18,7 @@ import {
 import { formatGameDate, gameNow, realTimeUntil } from "@/game/time";
 import type { Player } from "@/types";
 import { navigate } from "@/lib/router";
+import { PARACHUTE, PROMOTION_BONUS, zoneOf } from "@/game/season";
 
 const TABS = [
   { key: "clasificacion", label: "Clasificación", icon: <Trophy size={15} /> },
@@ -240,6 +241,21 @@ export default function LeaguePage() {
 
       {tab === "clasificacion" && (
         <Card dense>
+          {(() => {
+            const idx = standings.findIndex((r) => r.clubId === club.id);
+            if (idx < 0 || !standings.length) return null;
+            const z = zoneOf(club.division, idx, standings.length);
+            const me = standings[idx];
+            const text =
+              z === "ascenso" ? `Vas ${idx + 1}º: estás en zona de ASCENSO. Si terminas así, subes y cobras ${money(PROMOTION_BONUS)}.` :
+              z === "descenso" ? `Vas ${idx + 1}º: estás en zona de DESCENSO. Si terminas así, bajas de división (recibes ${money(PARACHUTE)} de ayuda, pero la directiva y la afición se enfadan).` :
+              z === "titulo" ? `Vas ${idx + 1}º: ¡luchas por el título de liga!` :
+              club.division > 1 && standings[1] ? `Vas ${idx + 1}º, a ${Math.max(0, standings[1].points - me.points)} punto(s) del ascenso.` : `Vas ${idx + 1}º.`;
+            return (
+              <p className={`border-b border-white/8 px-4 py-2.5 text-xs font-semibold ${
+                z === "descenso" ? "text-rose-300" : z === "ascenso" || z === "titulo" ? "text-emerald-300" : "text-white/55"}`}>{text}</p>
+            );
+          })()}
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
@@ -257,7 +273,9 @@ export default function LeaguePage() {
                   <tr key={r.clubId} className={`border-b border-white/4 ${r.clubId === club.id ? "bg-turf-500/10" : ""}`}>
                     <td className="px-3 py-2">
                       <span className={`inline-flex h-5 w-5 items-center justify-center rounded text-[11px] font-bold ${
-                        i < 2 ? "bg-emerald-500/20 text-emerald-300" : i >= standings.length - 2 ? "bg-rose-500/15 text-rose-300" : "text-white/30"}`}>
+                        zoneOf(club.division, i, standings.length) === "ascenso" ? "bg-emerald-500/20 text-emerald-300" :
+                        zoneOf(club.division, i, standings.length) === "titulo" ? "bg-amber-500/20 text-amber-300" :
+                        zoneOf(club.division, i, standings.length) === "descenso" ? "bg-rose-500/15 text-rose-300" : "text-white/30"}`}>
                         {i + 1}
                       </span>
                     </td>
@@ -278,6 +296,9 @@ export default function LeaguePage() {
               </tbody>
             </table>
           </div>
+          <p className="border-t border-white/8 px-4 py-2.5 text-[11px] text-white/40">
+            🟢 Ascenso directo (los 2 primeros, si no estás en 1ª) · 🟡 Campeón · 🔴 Descenso (los 2 últimos, si no estás en 4ª)
+          </p>
         </Card>
       )}
 

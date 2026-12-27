@@ -14,12 +14,13 @@ import { Rng, uid } from "./rng";
 import { quickSim, simulateMatch, type MatchResult } from "./match";
 import { buildAiTeam, buildUserTeam, type LeagueClub } from "./league";
 import { addDays, gameNow, seasonIdOf } from "./time";
+import { preseasonOpen } from "./training";
 
 /* ------------------------------------------------------------------ */
 /* Tipos                                                               */
 /* ------------------------------------------------------------------ */
 
-export type CupKind = "nacional" | "supercopa" | "internacional";
+export type CupKind = "nacional" | "supercopa" | "internacional" | "verano";
 
 export interface CupTeam extends LeagueClub {
   country: string;
@@ -61,6 +62,8 @@ export interface CompetitionsState {
   nacional: CupState;
   supercopa: CupState | null;
   internacional: CupState | null;
+  /** Copa de Verano: mini torneo de pretemporada (julio-agosto) */
+  verano?: CupState | null;
   history: { seasonId: string; competition: string; result: string; champion: boolean }[];
   updatedAt: number;
 }
@@ -82,7 +85,7 @@ export function roundName(round: number, totalRounds: number): string {
 
 /** Premio por superar cada ronda */
 export function cupPrize(kind: CupKind, round: number, totalRounds: number): number {
-  const base = kind === "internacional" ? 1_400_000 : kind === "supercopa" ? 900_000 : 450_000;
+  const base = kind === "internacional" ? 1_400_000 : kind === "supercopa" ? 900_000 : kind === "verano" ? 300_000 : 450_000;
   return Math.round(base * Math.pow(1.75, round - 1) * (round === totalRounds ? 1.8 : 1));
 }
 
@@ -238,6 +241,34 @@ export function createSuperCup(club: Club, userRating: number): CupState {
   };
 }
 
+/** Copa de Verano: 4 equipos, semifinal y final, solo durante la pretemporada */
+export function createSummerCup(club: Club, userRating: number): CupState {
+  const rng = new Rng(`cup:verano:${club.id}:${seasonIdOf()}`);
+  const used = new Set<string>([club.name]);
+  const userTeam: CupTeam = {
+    id: club.id, name: club.name, shortName: club.shortName, colors: club.colors,
+    rating: userRating, reputation: club.reputation, managerName: club.managerName,
+    isUser: true, country: club.country,
+  };
+  const rivals = Array.from({ length: 3 }, () =>
+    makeTeam(rng, club.country, userRating + rng.gauss(0, 7, -12, 14), used)
+  );
+  const teams = [userTeam, ...rivals];
+  return {
+    kind: "verano",
+    name: "Copa de Verano",
+    seasonId: seasonIdOf(),
+    teams,
+    ties: buildBracket(teams, addDays(gameNow(), 1), rng),
+    round: 1,
+    totalRounds: 2,
+    status: "activa",
+    championId: null,
+    userRoundReached: 1,
+    prizeEarned: 0,
+  };
+}
+
 export function createCompetitions(club: Club, userRating: number): CompetitionsState {
   return {
     id: club.id,
@@ -247,6 +278,7 @@ export function createCompetitions(club: Club, userRating: number): Competitions
     nacional: createNationalCup(club, userRating),
     supercopa: club.trophies.length > 0 ? createSuperCup(club, userRating) : null,
     internacional: createInternationalCup(club, userRating),
+    verano: preseasonOpen(gameNow()) ? createSummerCup(club, userRating) : null,
     history: [],
     updatedAt: Date.now(),
   };
@@ -255,10 +287,16 @@ export function createCompetitions(club: Club, userRating: number): Competitions
 /** Regenera las copas al cambiar de temporada */
 export function refreshCompetitions(state: CompetitionsState, club: Club, userRating: number): CompetitionsState {
   const season = seasonIdOf();
-  if (state.seasonId === season) return state;
+  if (state.seasonId === season) {
+    // Clubes antiguos: abrir la Copa de Verano si estamos en pretemporada y aún no existe
+    if (state.verano === undefined && preseasonOpen(gameNow())) {
+      return { ...state, verano: createSummerCup(club, userRating), updatedAt: Date.now() };
+    }
+    return state;
+  }
 
   const history = [...state.history];
-  for (const cup of [state.nacional, state.supercopa, state.internacional]) {
+  for (const cup of [state.nacional, state.supercopa, state.internacional, state.verano]) {
     if (!cup) continue;
     const champion = cup.championId === club.id;
     history.unshift({
@@ -275,6 +313,7 @@ export function refreshCompetitions(state: CompetitionsState, club: Club, userRa
     nacional: createNationalCup(club, userRating),
     supercopa: club.trophies.length > 0 ? createSuperCup(club, userRating) : null,
     internacional: createInternationalCup(club, userRating),
+    verano: preseasonOpen(gameNow()) ? createSummerCup(club, userRating) : null,
     history: history.slice(0, 40),
     updatedAt: Date.now(),
   };
@@ -513,10 +552,11 @@ export function applyCupOutcome(club: Club, cup: CupState, prize: number, champi
   }
   if (champion) {
     next.trophies = [...next.trophies, { competition: cup.name, season: cup.seasonId }];
-    next.reputation = Math.min(100, next.reputation + (cup.kind === "internacional" ? 9 : cup.kind === "nacional" ? 6 : 3));
-    next.board.confidence = Math.min(100, next.board.confidence + 12);
-    next.fanbase.satisfaction = Math.min(100, next.fanbase.satisfaction + 10);
-    next.fanbase.followers = Math.round(next.fanbase.followers * 1.06);
+    const minor = cup.kind === "verano";
+    next.reputation = Math.min(100, next.reputation + (cup.kind === "internacional" ? 9 : cup.kind === "nacional" ? 6 : minor ? 1 : 3));
+    next.board.confidence = Math.min(100, next.board.confidence + (minor ? 4 : 12));
+    next.fanbase.satisfaction = Math.min(100, next.fanbase.satisfaction + (minor ? 4 : 10));
+    next.fanbase.followers = Math.round(next.fanbase.followers * (minor ? 1.02 : 1.06));
   }
   next.updatedAt = Date.now();
   return next;
@@ -526,10 +566,12 @@ export const CUP_STYLE: Record<CupKind, string> = {
   nacional: "border-sky-500/40 bg-sky-500/10 text-sky-300",
   supercopa: "border-amber-500/40 bg-amber-500/10 text-amber-300",
   internacional: "border-fuchsia-500/40 bg-fuchsia-500/10 text-fuchsia-300",
+  verano: "border-orange-500/40 bg-orange-500/10 text-orange-300",
 };
 
 export const CUP_ICON: Record<CupKind, string> = {
   nacional: "🏆",
   supercopa: "🥇",
   internacional: "🌍",
+  verano: "☀️",
 };

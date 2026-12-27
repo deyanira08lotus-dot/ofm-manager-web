@@ -226,6 +226,21 @@ export interface TeamPower {
   att: number; mid: number; def: number; gk: number; chem: number; aggression: number;
 }
 
+/**
+ * Capitán: un buen líder con la moral alta da seguridad a todo el equipo
+ * (sube ataque, medio y defensa); uno desmoralizado o sin liderazgo lo resta.
+ * Con capitán en "Automático" manda el titular con más liderazgo.
+ */
+export function captainEffect(starters: Player[], captainId: string | null | undefined): { captain: Player | null; bonus: number } {
+  if (!starters.length) return { captain: null, bonus: 0 };
+  const chosen = captainId ? starters.find((p) => p.id === captainId) : undefined;
+  const captain = chosen ?? [...starters].sort((a, b) => b.attributes.leadership - a.attributes.leadership)[0];
+  const lead = (captain.attributes.leadership - 50) / 50;
+  const mood = (captain.morale - 60) / 40;
+  const bonus = Math.max(-1.2, Math.min(2.0, lead * 1.4 + mood * 0.6));
+  return { captain, bonus: Math.round(bonus * 100) / 100 };
+}
+
 export function teamPower(team: MatchTeamInput, homeBoost: number): TeamPower {
   const s = team.starters;
   const m = MENTALITY[team.tactics.mentality] ?? MENTALITY.Equilibrada;
@@ -233,10 +248,11 @@ export function teamPower(team: MatchTeamInput, homeBoost: number): TeamPower {
   const chemMod = 0.94 + (chem / 100) * 0.12;
   const coachMod = 0.97 + (team.coachLevel / 100) * 0.07;
   const gkP = s.find((p) => p.position === "GK");
+  const cap = captainEffect(s, team.tactics.captainId).bonus;
 
-  const att = (avgGroup(s, "DEL") * 0.55 + avgGroup(s, "MED") * 0.32 + avgGroup(s, "DEF") * 0.13 + m.att) * chemMod * coachMod + homeBoost;
-  const mid = (avgGroup(s, "MED") * 0.6 + avgGroup(s, "DEF") * 0.2 + avgGroup(s, "DEL") * 0.2 + team.tactics.pressing * 0.04) * chemMod * coachMod + homeBoost;
-  const def = (avgGroup(s, "DEF") * 0.58 + avgGroup(s, "MED") * 0.24 + (gkP ? effective(gkP) : 45) * 0.18 + m.def) * chemMod * coachMod + homeBoost;
+  const att = (avgGroup(s, "DEL") * 0.55 + avgGroup(s, "MED") * 0.32 + avgGroup(s, "DEF") * 0.13 + m.att) * chemMod * coachMod + homeBoost + cap;
+  const mid = (avgGroup(s, "MED") * 0.6 + avgGroup(s, "DEF") * 0.2 + avgGroup(s, "DEL") * 0.2 + team.tactics.pressing * 0.04) * chemMod * coachMod + homeBoost + cap;
+  const def = (avgGroup(s, "DEF") * 0.58 + avgGroup(s, "MED") * 0.24 + (gkP ? effective(gkP) : 45) * 0.18 + m.def) * chemMod * coachMod + homeBoost + cap;
   const aggression = s.reduce((acc, p) => acc + p.attributes.aggression, 0) / Math.max(1, s.length) + team.tactics.pressing * 0.15;
 
   return {

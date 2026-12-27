@@ -67,6 +67,18 @@ export interface Contract {
   signedOn: string;
 }
 
+export interface SeasonLogEntry {
+  seasonId: string;
+  age: number;
+  clubId: string;
+  apps: number;
+  goals: number;
+  assists: number;
+  avgRating: number;
+  /** Nivel al cerrar la temporada */
+  overall: number;
+}
+
 export interface PlayerSeasonStats {
   seasonId: string;
   clubId: string;
@@ -123,6 +135,8 @@ export interface Player {
   squadRole: "Estrella" | "Titular" | "Rotación" | "Suplente" | "Promesa";
   stats: PlayerSeasonStats;
   careerTotals: { apps: number; goals: number; assists: number; trophies: number };
+  /** Trayectoria: una línea por temporada cerrada (más un punto inicial) */
+  seasonLog?: SeasonLogEntry[];
   history: HistoryEntry[];
   status: "active" | "retired" | "free";
   createdAt: number;

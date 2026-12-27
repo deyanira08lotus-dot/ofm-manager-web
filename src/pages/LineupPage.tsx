@@ -6,7 +6,7 @@ import { ArrowLeftRight, BarChart3, Check, Save, Shield, Sparkles, Users, Wand2 
 import { Badge, Button, Card, Modal, Rating, Select } from "@/components/ui";
 import { useGame } from "@/state/GameContext";
 import { FORMATIONS, GROUP_COLORS, POSITION_MAP } from "@/game/data/traits";
-import { resolveLineup, teamChemistry, teamPower } from "@/game/match";
+import { captainEffect, resolveLineup, teamChemistry, teamPower } from "@/game/match";
 import { countryFlag } from "@/game/data/countries";
 import { moraleLabel } from "@/game/format";
 import type { Player, Tactics } from "@/types";
@@ -320,7 +320,7 @@ export default function LineupPage() {
               <div className="grid grid-cols-2 gap-3">
                 <Select label="Capitán" value={tactics.captainId ?? ""} onChange={(e) => set({ captainId: e.target.value || null })}>
                   <option value="">Automático</option>
-                  {players.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                  {players.map((p) => <option key={p.id} value={p.id}>{p.name} · Lid. {Math.round(p.attributes.leadership)}</option>)}
                 </Select>
                 <Select label="Lanzador de penaltis" value={tactics.penaltyTakerId ?? ""} onChange={(e) => set({ penaltyTakerId: e.target.value || null })}>
                   <option value="">Automático</option>
@@ -335,6 +335,17 @@ export default function LineupPage() {
                   {players.map((p) => <option key={p.id} value={p.id}>{p.name} · {p.attributes.setPieces}</option>)}
                 </Select>
               </div>
+              {(() => {
+                const ce = captainEffect(starters, tactics.captainId);
+                if (!ce.captain) return null;
+                return (
+                  <p className="text-[11px] text-white/45">
+                    🎖️ Capitán en campo: <b className="text-white/70">{ce.captain.name}</b> (liderazgo {Math.round(ce.captain.attributes.leadership)}, moral {Math.round(ce.captain.morale)}%) ·{" "}
+                    <b className={ce.bonus >= 0 ? "text-emerald-300" : "text-rose-300"}>{ce.bonus >= 0 ? "+" : ""}{ce.bonus} al rendimiento del equipo</b>
+                    {tactics.captainId && !starters.some((p) => p.id === tactics.captainId) ? " · no está entre los titulares, manda el de más liderazgo" : ""}
+                  </p>
+                );
+              })()}
             </div>
           </Card>
 

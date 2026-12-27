@@ -280,9 +280,7 @@ export default function PlayerPage({ playerId }: { playerId: string }) {
                   </div>
                 ))}
               </div>
-              <p className="mt-3 flex items-center gap-1.5 text-[11px] text-white/35">
-                <Award size={12} /> Las estadísticas por temporada se llenarán con el simulador de partidos (FASE 2).
-              </p>
+              <CareerTrack player={player} />
             </Card>
 
             <Card title="Historial">
@@ -308,6 +306,71 @@ export default function PlayerPage({ playerId }: { playerId: string }) {
       <p className="flex items-center justify-center gap-1.5 pb-2 text-[11px] text-white/25">
         <Star size={11} /> Jugador ficticio generado proceduralmente · ID {player.id}
       </p>
+    </div>
+  );
+}
+
+
+/** Trayectoria: gráfico de evolución del nivel y tabla por temporada */
+function CareerTrack({ player }: { player: import("@/types").Player }) {
+  const log = player.seasonLog ?? [];
+  const pts = [...log.map((l) => ({ label: l.seasonId === "inicio" ? "Inicio" : l.seasonId, v: l.overall })), { label: "Hoy", v: Math.round(player.overall * 10) / 10 }];
+  const W = 300, H = 90, pad = 8;
+  const vals = pts.map((p) => p.v);
+  const lo = Math.min(...vals) - 2, hi = Math.max(...vals) + 2;
+  const x = (i: number) => pad + (pts.length === 1 ? (W - pad * 2) / 2 : (i * (W - pad * 2)) / (pts.length - 1));
+  const y = (v: number) => H - pad - ((v - lo) / Math.max(1, hi - lo)) * (H - pad * 2);
+  const path = pts.map((p, i) => `${i === 0 ? "M" : "L"} ${x(i).toFixed(1)} ${y(p.v).toFixed(1)}`).join(" ");
+  const rows = log.filter((l) => l.seasonId !== "inicio").slice().reverse();
+  const cur = player.stats;
+  return (
+    <div className="mt-4 space-y-3">
+      <p className="text-[11px] font-bold uppercase tracking-wider text-white/40">Evolución del nivel</p>
+      {pts.length < 3 ? (
+        <p className="rounded-xl bg-white/5 p-3 text-xs text-white/45">
+          El gráfico aparece cuando se cierre la primera temporada. Hoy su nivel es <b className="text-white/70">{Math.round(player.overall)}</b> (potencial {Math.round(player.potential)}).
+        </p>
+      ) : (
+        <div className="rounded-xl bg-white/5 p-2">
+          <svg viewBox={`0 0 ${W} ${H}`} className="w-full">
+            <path d={path} fill="none" stroke="currentColor" strokeWidth="2" className="text-turf-400" />
+            {pts.map((p, i) => (
+              <g key={i}>
+                <circle cx={x(i)} cy={y(p.v)} r="3" className="fill-turf-400" />
+                <text x={x(i)} y={y(p.v) - 6} textAnchor="middle" fontSize="8" fill="currentColor" className="text-white/60">{Math.round(p.v)}</text>
+              </g>
+            ))}
+          </svg>
+          <div className="flex justify-between px-1 text-[9px] text-white/30"><span>{pts[0].label}</span><span>{pts[pts.length - 1].label}</span></div>
+        </div>
+      )}
+
+      <p className="text-[11px] font-bold uppercase tracking-wider text-white/40">Temporada por temporada</p>
+      <div className="overflow-x-auto">
+        <table className="w-full text-xs">
+          <thead>
+            <tr className="text-[10px] uppercase text-white/35">
+              <th className="py-1 text-left">Temp.</th><th className="text-center">Edad</th><th className="text-center">PJ</th>
+              <th className="text-center">G</th><th className="text-center">A</th><th className="text-center">Nota</th><th className="text-center">Nivel</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr className="border-t border-white/6 text-turf-300">
+              <td className="py-1.5 font-semibold">Actual</td><td className="text-center">{player.age}</td>
+              <td className="text-center">{cur.apps}</td><td className="text-center">{cur.goals}</td><td className="text-center">{cur.assists}</td>
+              <td className="text-center">{cur.avgRating ? cur.avgRating.toFixed(1) : "—"}</td><td className="text-center font-bold">{Math.round(player.overall)}</td>
+            </tr>
+            {rows.map((l) => (
+              <tr key={l.seasonId} className="border-t border-white/6">
+                <td className="py-1.5 font-semibold">{l.seasonId}</td><td className="text-center">{l.age}</td>
+                <td className="text-center">{l.apps}</td><td className="text-center">{l.goals}</td><td className="text-center">{l.assists}</td>
+                <td className="text-center">{l.avgRating ? l.avgRating.toFixed(1) : "—"}</td><td className="text-center font-bold">{Math.round(l.overall)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {rows.length === 0 && <p className="text-[11px] text-white/35">Las temporadas cerradas se irán sumando aquí. Títulos en total: {player.careerTotals.trophies}.</p>}
     </div>
   );
 }
