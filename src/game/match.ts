@@ -92,6 +92,10 @@ export interface MatchResult {
   motm: { name: string; rating: number; side: "home" | "away" } | null;
   conditionUpdates: Record<string, ConditionUpdate>;
   statUpdates: Record<string, StatUpdate>;
+  /** Tanda de penales (solo si el partido terminó empatado y se definió así) */
+  penalties?: { home: number; away: number; winner: "home" | "away" };
+  /** Minutos jugados en total (90, o 120 con prórroga) */
+  duration?: number;
 }
 
 export interface MatchTeamInput {
@@ -487,6 +491,9 @@ export function simulateMatch(input: {
         morale: Math.round(newMorale),
         fitness: Math.round(newFitness),
         ...(injuries[p.id] ? { injuryDays: injuries[p.id], injuryName: injuries[p.id] > 25 ? "Rotura muscular" : "Sobrecarga muscular" } : {}),
+        ...(!injuries[p.id] && l.red > 0 && input.round != null
+          ? { injuryDays: l.yellow === 0 ? 10 : 5, injuryName: l.yellow === 0 ? "Sanción (roja directa)" : "Sanción (doble amarilla)" }
+          : {}),
       };
       statUpdates[p.id] = {
         apps: 1, goals: l.goals, assists: l.assists, minutes: l.minutes,

@@ -18,7 +18,7 @@ import type { NationalState } from "@/game/national";
 import type { FameState } from "@/game/fame";
 import type { SeasonHistoryState } from "@/game/season";
 import type { CompetitionsState } from "@/game/cups";
-import type { FriendlyChallenge, LiveSession, UserTransferOffer, WorldLeague } from "@/game/multiplayer";
+import type { FriendlyChallenge, FriendlyRating, LiveSession, UserTransferOffer, WorldLeague } from "@/game/multiplayer";
 import type { LiveAction } from "@/game/livematch";
 import type { ScoutingState } from "@/game/scouting";
 import type { DressingRoomState } from "@/game/dressingroom";
@@ -116,6 +116,9 @@ export interface Backend {
   createLiveSession(s: LiveSession): Promise<void>;
   getLiveSession(id: string): Promise<LiveSession | null>;
   patchLiveSession(id: string, patch: Partial<LiveSession>): Promise<void>;
+  getFriendlyRating(uid: string): Promise<FriendlyRating | null>;
+  saveFriendlyRating(r: FriendlyRating): Promise<void>;
+  getTopFriendlyRatings(n: number): Promise<FriendlyRating[]>;
   appendLiveAction(id: string, action: LiveAction): Promise<void>;
   transferPlayerTo(player: Player): Promise<void>;
   /* --- FASE 14: scouting --- */
@@ -152,6 +155,7 @@ const LS = {
   offers: "fm.offers",
   challenges: "fm.challenges",
   liveSessions: "fm.liveSessions",
+  ratings: "fm.friendlyRatings",
   scouting: "fm.scouting",
   dressing: "fm.dressing",
 };
@@ -533,6 +537,17 @@ const localBackend: Backend = {
     const all = read<Record<string, LiveSession>>(LS.liveSessions, {});
     if (all[id]) all[id] = { ...all[id], actions: [...all[id].actions, action], updatedAt: Date.now() };
     write(LS.liveSessions, all);
+  },
+  async getFriendlyRating(uid) {
+    return read<Record<string, FriendlyRating>>(LS.ratings, {})[uid] ?? null;
+  },
+  async saveFriendlyRating(r) {
+    const all = read<Record<string, FriendlyRating>>(LS.ratings, {});
+    all[r.uid] = r;
+    write(LS.ratings, all);
+  },
+  async getTopFriendlyRatings(n) {
+    return Object.values(read<Record<string, FriendlyRating>>(LS.ratings, {})).sort((a, b) => b.elo - a.elo).slice(0, n);
   },
   async transferPlayerTo(player) {
     const players = read<Record<string, Player>>(LS.players, {});
@@ -993,6 +1008,21 @@ const firebaseBackend: Backend = {
       actions: arrayUnion(JSON.parse(JSON.stringify(action))),
       updatedAt: Date.now(),
     });
+  },
+  async getFriendlyRating(uid) {
+    const { doc, getDoc } = await import("firebase/firestore");
+    const snap = await getDoc(doc(fb()!.db, "friendlyRatings", uid));
+    return snap.exists() ? (snap.data() as FriendlyRating) : null;
+  },
+  async saveFriendlyRating(r) {
+    const { doc, setDoc } = await import("firebase/firestore");
+    await setDoc(doc(fb()!.db, "friendlyRatings", r.uid), JSON.parse(JSON.stringify(r)));
+  },
+  async getTopFriendlyRatings(n) {
+    const { collection, getDocs, limit, orderBy, query } = await import("firebase/firestore");
+    const q = query(collection(fb()!.db, "friendlyRatings"), orderBy("elo", "desc"), limit(n));
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => d.data() as FriendlyRating);
   },
   async transferPlayerTo(player) {
     const { doc, updateDoc } = await import("firebase/firestore");

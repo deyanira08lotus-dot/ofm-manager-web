@@ -585,6 +585,8 @@ export function buildChallenge(params: {
 
 /** Documento compartido: el id coincide con el del desafío */
 export interface LiveSession {
+  /** ELO de cada manager al abrir la sala (para puntuar el partido) */
+  elo?: { host: number; guest: number };
   id: string;
   hostUid: string;
   guestUid: string;
@@ -602,4 +604,62 @@ export interface LiveSession {
   actions: LiveAction[];
   createdAt: number;
   updatedAt: number;
+}
+
+
+/* ------------------------------------------------------------------ */
+/* Ranking de amistosos (ELO)                                          */
+/* ------------------------------------------------------------------ */
+
+export const ELO_START = 1000;
+
+export interface FriendlyRating {
+  uid: string;
+  managerName: string;
+  clubName: string;
+  elo: number;
+  played: number;
+  won: number;
+  drawn: number;
+  lost: number;
+  gf: number;
+  ga: number;
+  /** Partidos ya contabilizados (evita sumar dos veces) */
+  applied: string[];
+  updatedAt: number;
+}
+
+export function emptyRating(uid: string, managerName: string, clubName: string): FriendlyRating {
+  return { uid, managerName, clubName, elo: ELO_START, played: 0, won: 0, drawn: 0, lost: 0, gf: 0, ga: 0, applied: [], updatedAt: Date.now() };
+}
+
+/** score: 1 victoria, 0.5 empate, 0 derrota (las victorias por penales valen 0.75 / 0.25) */
+export function eloDelta(mine: number, theirs: number, score: number, k = 32): number {
+  const expected = 1 / (1 + Math.pow(10, (theirs - mine) / 400));
+  return Math.round(k * (score - expected));
+}
+
+export function applyRatingResult(
+  r: FriendlyRating,
+  matchId: string,
+  oppElo: number,
+  gf: number,
+  ga: number,
+  penaltyWin: boolean | null
+): FriendlyRating {
+  if (r.applied.includes(matchId)) return r;
+  const score = gf > ga ? 1 : gf < ga ? 0 : penaltyWin === null ? 0.5 : penaltyWin ? 0.75 : 0.25;
+  const delta = eloDelta(r.elo, oppElo, score);
+  return {
+    ...r,
+    elo: Math.max(100, r.elo + delta),
+    played: r.played + 1,
+    won: r.won + (score > 0.5 ? 1 : 0),
+    drawn: r.drawn + (score === 0.5 ? 1 : 0),
+    lost: r.lost + (score < 0.5 ? 1 : 0),
+    gf: r.gf + gf,
+    ga: r.ga + ga,
+    applied: [matchId, ...r.applied].slice(0, 20),
+    updatedAt: Date.now(),
+  };
 }

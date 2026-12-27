@@ -2,8 +2,9 @@
  * src/pages/RankingsPage.tsx — Rankings globales (FASE 9).
  * Clubes, managers, goleadores, jugadores por valor y fama, y selecciones.
  */
-import { useMemo, useState } from "react";
-import { Coins, Crown, Globe2, Star, Target, Trophy, Users } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { Coins, Crown, Globe2, Star, Swords, Target, Trophy, Users } from "lucide-react";
+import type { FriendlyRating } from "@/game/multiplayer";
 import { Badge, Bar, Card, EmptyState, Rating } from "@/components/ui";
 import { useGame } from "@/state/GameContext";
 import { money } from "@/game/format";
@@ -17,6 +18,7 @@ import { navigate } from "@/lib/router";
 const TABS = [
   { key: "clubes", label: "Clubes", icon: <Trophy size={15} /> },
   { key: "managers", label: "Managers", icon: <Users size={15} /> },
+  { key: "amistosos", label: "Amistosos ELO", icon: <Swords size={15} /> },
   { key: "goleadores", label: "Goleadores", icon: <Target size={15} /> },
   { key: "valor", label: "Valor", icon: <Coins size={15} /> },
   { key: "fama", label: "Fama", icon: <Star size={15} /> },
@@ -24,8 +26,16 @@ const TABS = [
 ] as const;
 
 export default function RankingsPage() {
-  const { rankings, club, players, league, national, profile, fame } = useGame();
+  const { rankings, club, players, league, national, profile, fame, myRating, loadTopRatings, user } = useGame();
+  const [top, setTop] = useState<FriendlyRating[] | null>(null);
   const [tab, setTab] = useState<(typeof TABS)[number]["key"]>("clubes");
+
+  useEffect(() => {
+    if (tab !== "amistosos") return;
+    let alive = true;
+    loadTopRatings().then((r) => { if (alive) setTop(r); }).catch(() => { if (alive) setTop([]); });
+    return () => { alive = false; };
+  }, [tab, loadTopRatings, myRating]);
 
   const table = useMemo(() => (league ? sortedTable(league) : []), [league]);
   const nations = useMemo(() => worldRanking(national, club?.country ?? "ESP"), [national, club]);
@@ -156,6 +166,48 @@ export default function RankingsPage() {
       )}
 
       {/* ------------------------ MANAGERS ------------------------ */}
+      {/* ------------------------- AMISTOSOS (ELO) ------------------------- */}
+      {tab === "amistosos" && (
+        <Card dense title="Ranking de amistosos" subtitle="Solo cuentan los partidos en vivo contra otros managers reales. Todos empiezan en 1000.">
+          {top === null ? (
+            <p className="p-6 text-center text-sm text-white/40">Cargando…</p>
+          ) : top.length === 0 ? (
+            <p className="p-6 text-center text-sm text-white/40">Todavía nadie jugó un amistoso en vivo contra otro manager. ¡Sé el primero desde el Calendario!</p>
+          ) : (
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-white/8 text-[11px] uppercase tracking-wider text-white/35">
+                  <th className="px-4 py-3 text-left">#</th>
+                  <th className="px-2 py-3 text-left">Manager</th>
+                  <th className="px-2 py-3 text-center">PJ</th>
+                  <th className="px-2 py-3 text-center">V-E-D</th>
+                  <th className="px-4 py-3 text-center">ELO</th>
+                </tr>
+              </thead>
+              <tbody>
+                {top.map((r, i) => (
+                  <tr key={r.uid} className={`border-b border-white/4 ${r.uid === user?.uid ? "bg-turf-500/10" : ""}`}>
+                    <td className="px-4 py-2">{pos(i)}</td>
+                    <td className="px-2 py-2">
+                      <p className="truncate font-medium">{r.managerName}</p>
+                      <p className="truncate text-[11px] text-white/40">{r.clubName}</p>
+                    </td>
+                    <td className="px-2 py-2 text-center text-white/55">{r.played}</td>
+                    <td className="px-2 py-2 text-center text-white/55">{r.won}-{r.drawn}-{r.lost}</td>
+                    <td className="px-4 py-2 text-center font-black">{r.elo}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+          {myRating && (
+            <p className="border-t border-white/8 px-4 py-3 text-xs text-white/50">
+              Tu ELO: <b className="text-white/80">{myRating.elo}</b> · {myRating.played} partido(s)
+            </p>
+          )}
+        </Card>
+      )}
+
       {tab === "managers" && (
         managers.length === 0 ? (
           <EmptyState icon={<Users />} title="Sin datos de managers" text="Juega partidos de liga para generar la clasificación." />

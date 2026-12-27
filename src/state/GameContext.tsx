@@ -79,7 +79,8 @@ import {
   acceptUserOffer, buildChallenge, buildOffer, createWorldLeague, isMember, joinWorldLeague, leaveWorldLeague,
   commitWorldLiveResult, nextWorldFixture, playWorldRound, settleOffer, startWorldLeague, validateOffer,
   worldLeagueId, worldMember,
-  type FriendlyChallenge, type LiveSession, type UserTransferOffer, type WorldLeague,
+  applyRatingResult, emptyRating, ELO_START,
+  type FriendlyChallenge, type FriendlyRating, type LiveSession, type UserTransferOffer, type WorldLeague,
 } from "@/game/multiplayer";
 import { SQUAD_MAX } from "@/game/market";
 import { uid } from "@/game/rng";
@@ -210,6 +211,9 @@ interface GameState {
   guestJoinPvp(challengeId: string): Promise<string | null>;
   cancelPvp(): void;
   refreshChallenges(): Promise<void>;
+  /** Mi puntaje ELO de amistosos y la tabla de los mejores */
+  myRating: FriendlyRating | null;
+  loadTopRatings(): Promise<FriendlyRating[]>;
   advanceLiveMatch(toMinute: number): void;
   liveSubstitution(outId: string, inId: string): string | null;
   liveTacticChange(patch: Partial<Tactics>): string | null;
@@ -243,7 +247,16 @@ function pvpFresh(sess: LiveSession, viewSide: "home" | "away"): LiveMatchState 
     simSide: sess.hostSide,
     viewSide,
     humanSides: ["home", "away"],
+    shootoutOnDraw: true,
   });
+}
+
+/** Texto con lesiones y sanciones que dejó un partido */
+function absencesText(match: MatchResult, players: Player[]): string {
+  const out = Object.entries(match.conditionUpdates)
+    .filter(([, c]) => (c.injuryDays ?? 0) > 0)
+    .map(([id, c]) => `${players.find((p) => p.id === id)?.name ?? "Un jugador"} (${c.injuryName ?? "baja"}, ${c.injuryDays} d)`);
+  return out.length ? ` Bajas: ${out.join(", ")}.` : "";
 }
 
 const Ctx = createContext<GameState | null>(null);
@@ -272,6 +285,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
   const [offersIn, setOffersIn] = useState<UserTransferOffer[]>([]);
   const [offersOut, setOffersOut] = useState<UserTransferOffer[]>([]);
   const [challengesIn, setChallengesIn] = useState<FriendlyChallenge[]>([]);
+  const [myRating, setMyRating] = useState<FriendlyRating | null>(null);
   const [challengesOut, setChallengesOut] = useState<FriendlyChallenge[]>([]);
   const [pvpWaiting, setPvpWaiting] = useState<{ challengeId: string; rivalName: string } | null>(null);
   const [pvpId, setPvpId] = useState<string | null>(null);
@@ -649,6 +663,12 @@ export function GameProvider({ children }: { children: ReactNode }) {
       });
     }, 60000);
     return () => window.clearInterval(t);
+  }, [user]);
+
+  // Mi puntaje ELO de amistosos
+  useEffect(() => {
+    if (!user) { setMyRating(null); return; }
+    backend.getFriendlyRating(user.uid).then((r) => setMyRating(r)).catch(() => {});
   }, [user]);
 
   // Sincronización del partido en vivo entre dos managers
@@ -1331,6 +1351,10 @@ export function GameProvider({ children }: { children: ReactNode }) {
       offersOut,
       challengesIn,
       challengesOut,
+      myRating,
+      async loadTopRatings() {
+        return backend.getTopFriendlyRatings(20).catch(() => []);
+      },
       pvpWaiting,
       openSessions,
       inWorld: !!(world && club && isMember(world, club.id)),
@@ -1636,6 +1660,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
           home: ch.fromHome ? userTeam : rivalTeam,
           away: ch.fromHome ? rivalTeam : userTeam,
           neutral: false,
+          shootoutOnDraw: true,
         });
         lm.challengeId = ch.id;
         setLiveMatch(lm);
@@ -1686,6 +1711,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
           home: userHome ? userTeam : aiTeam,
           away: userHome ? aiTeam : userTeam,
           neutral: opts?.userHome === undefined,
+          shootoutOnDraw: true,
         }));
         return null;
       },
@@ -1703,6 +1729,11 @@ export function GameProvider({ children }: { children: ReactNode }) {
           seed: `pvp:${ch.id}`, competition: `Amistoso vs ${ch.toClubName}`,
           status: "lobby", minute: 0, actions: [], createdAt: Date.now(), updatedAt: Date.now(),
         };
+        const [hr, gr] = await Promise.all([
+          backend.getFriendlyRating(user.uid).catch(() => null),
+          backend.getFriendlyRating(ch.toUid).catch(() => null),
+        ]);
+        sess.elo = { host: hr?.elo ?? ELO_START, guest: gr?.elo ?? ELO_START };
         await backend.createLiveSession(sess);
         pvp.current = { id: ch.id, role: "host", mySide: hostSide, fresh: null, actions: [], minute: 0, seq: 0, challengeId: ch.id };
         setLiveMatch(null);
@@ -1741,9 +1772,10 @@ export function GameProvider({ children }: { children: ReactNode }) {
         const p = pvp.current;
         if (p) {
           if (p.role !== "host" || !p.fresh) return;
-          p.minute = Math.min(90, Math.max(p.minute, toMinute));
-          setLiveMatch(replayLive(p.fresh, p.actions, p.minute));
-          backend.patchLiveSession(p.id, { minute: p.minute, status: p.minute >= 90 ? "finished" : "live" }).catch(() => {});
+          p.minute = Math.min(120, Math.max(p.minute, toMinute));
+          const nextSt = replayLive(p.fresh, p.actions, p.minute);
+          setLiveMatch(nextSt);
+          backend.patchLiveSession(p.id, { minute: Math.min(p.minute, nextSt.minute), status: nextSt.finished ? "finished" : "live" }).catch(() => {});
           return;
         }
         setLiveMatch((prev) => (prev ? advanceLive(prev, toMinute).state : prev));
@@ -1797,9 +1829,33 @@ export function GameProvider({ children }: { children: ReactNode }) {
       async finishLiveMatch() {
         if (!club || !liveMatch) return null;
         if (pvp.current && !liveMatch.finished) return null;
-        const finished = liveMatch.finished ? liveMatch : advanceLive(liveMatch, 90).state;
+        const finished = liveMatch.finished ? liveMatch : advanceLive(liveMatch, 120).state;
+        const pvpInfo = pvp.current ? { id: pvp.current.id, role: pvp.current.role } : null;
         if (pvp.current) { pvp.current = null; setPvpId(null); setPvpWaiting(null); }
         const match = buildResult(finished);
+
+        /* Partido entre dos managers reales: actualiza el ELO propio (cada uno escribe solo el suyo) */
+        let eloText = "";
+        if (pvpInfo && user) {
+          try {
+            const sess = await backend.getLiveSession(pvpInfo.id);
+            const mine = pvpInfo.role === "host" ? sess?.elo?.host : sess?.elo?.guest;
+            const theirs = pvpInfo.role === "host" ? sess?.elo?.guest : sess?.elo?.host;
+            const base = (await backend.getFriendlyRating(user.uid).catch(() => null))
+              ?? emptyRating(user.uid, profile?.managerName ?? "Manager", club.name);
+            const gf = match.userSide === "home" ? match.home.goals : match.away.goals;
+            const ga = match.userSide === "home" ? match.away.goals : match.home.goals;
+            const pen = match.penalties ? match.penalties.winner === match.userSide : null;
+            const b2 = { ...base, managerName: profile?.managerName ?? base.managerName, clubName: club.name };
+            const upd = applyRatingResult(b2, pvpInfo.id, theirs ?? ELO_START, gf, ga, pen);
+            if (upd !== b2 && mine !== undefined) {
+              await backend.saveFriendlyRating(upd);
+              setMyRating(upd);
+              const d = upd.elo - base.elo;
+              eloText = ` ELO ${upd.elo} (${d >= 0 ? "+" : ""}${d}).`;
+            }
+          } catch (e) { console.warn("ELO amistoso", e); }
+        }
 
         /* Amistoso dirigido en directo: no puntúa ni toca finanzas/fama, solo la condición de los jugadores */
         if (!finished.fixtureId && finished.id.startsWith("mf_")) {
@@ -1813,7 +1869,8 @@ export function GameProvider({ children }: { children: ReactNode }) {
               setChallengesOut((prev) => prev.map((c) => (c.id === ch.id ? done : c)));
               backend.updateChallenge(done).catch((e) => console.warn("updateChallenge", e));
             }
-          } else if (league) {
+          }
+          if (league) {
             const nextLeague: LeagueState = JSON.parse(JSON.stringify(league));
             applyMatchToLeague(nextLeague, match, { countStats: false });
             nextLeague.lastMatchId = match.id;
@@ -1843,7 +1900,9 @@ export function GameProvider({ children }: { children: ReactNode }) {
           const fItem: NewsItem = {
             id: uid("news"), clubId: club.id, date: match.date, category: "partido",
             title: `Amistoso: ${fUs.goals}-${fThem.goals} frente al ${fThem.name}`,
-            body: `MVP: ${match.motm?.name ?? "—"}. El partido no cuenta para la tabla, pero el equipo suma rodaje.${gateText}`,
+            body: `MVP: ${match.motm?.name ?? "—"}. El partido no cuenta para la tabla, pero el equipo suma rodaje.` +
+              (match.penalties ? ` Se definió por penales (${match.penalties.home}-${match.penalties.away}).` : "") +
+              `${eloText}${absencesText(match, rawPlayers)}${gateText}`,
             read: false, important: false,
           };
           setNews((prev) => [fItem, ...prev]);
@@ -1912,6 +1971,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
           body:
             `${match.competition}. MVP: ${match.motm?.name ?? "—"}. ` +
             `Hiciste ${finished.subsUsed[finished.userSide]} cambio(s) y ${finished.adjustments} ajuste(s) táctico(s).` +
+            absencesText(match, rawPlayers) +
             (gate ? ` Taquilla: ${gate.attendance.toLocaleString("es-ES")} espectadores.` : ""),
           read: false, important: outcome === "win",
         };
@@ -1944,7 +2004,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
     [
       ready, user, profile, club, players, rawPlayers, staff, news, rankings, league, market,
       academy, draft, staffMarket, staffEffects, national, fame, achievements, seasonHistory,
-      integrity, lastSeasonSummary, competitions, world, offersIn, offersOut, challengesIn, challengesOut, pvpWaiting, openSessions, managerStats,
+      integrity, lastSeasonSummary, competitions, world, offersIn, offersOut, challengesIn, challengesOut, myRating, pvpWaiting, openSessions, managerStats,
       notifications, notifPrefs, scouting, dressingRoom, chemistry, concerns, liveMatch,
       matches, lastMatch, loadingClub, simulating, error, coachLevel, loadEverything,
     ]

@@ -89,8 +89,11 @@ function ReportCard({ match }: { match: MatchResult }) {
   const problems = match.events.filter((e) => e.type === "injury" || (e.type === "card" && /ROJA|expuls/i.test(e.text)));
   const xgGap = side.stats.xg - foe.stats.xg;
   const goalGap = side.goals - foe.goals;
+  const penWin = match.penalties && match.userSide ? match.penalties.winner === match.userSide : null;
   const verdict =
-    goalGap > 0 && xgGap < -0.8 ? "Ganaron con algo de fortuna: el rival generó más peligro."
+    match.penalties && goalGap === 0
+      ? `Empate ${side.goals}-${foe.goals}: ${penWin ? "ganaron" : "perdieron"} por penales (${match.userSide === "home" ? match.penalties.home : match.penalties.away}-${match.userSide === "home" ? match.penalties.away : match.penalties.home}).`
+    : goalGap > 0 && xgGap < -0.8 ? "Ganaron con algo de fortuna: el rival generó más peligro."
     : goalGap < 0 && xgGap > 0.8 ? "Perdieron pese a generar más ocasiones: faltó puntería."
     : goalGap > 0 ? "Victoria merecida."
     : goalGap < 0 ? "Derrota: toca corregir cosas para el próximo."
@@ -165,14 +168,15 @@ export default function MatchPage({ matchId }: { matchId?: string }) {
       if (live) sessionStorage.removeItem("fm.report");
     } catch { /* sin storage */ }
     // Un partido que acabás de dirigir en directo ya lo viste: va directo al informe
-    setMinute(live ? 90 : 0);
+    setMinute(live ? (match?.duration ?? 90) : 0);
     setPlaying(!live);
   }, [match?.id]);
 
   useEffect(() => {
     if (!match || !playing) return;
-    if (minute >= 90) { setPlaying(false); return; }
-    timer.current = window.setTimeout(() => setMinute((m) => Math.min(90, m + 1)), 55);
+    const end = match.duration ?? 90;
+    if (minute >= end) { setPlaying(false); return; }
+    timer.current = window.setTimeout(() => setMinute((m) => Math.min(end, m + 1)), 55);
     return () => { if (timer.current) window.clearTimeout(timer.current); };
   }, [match, playing, minute]);
 
@@ -193,7 +197,7 @@ export default function MatchPage({ matchId }: { matchId?: string }) {
 
   const shown = match.events.filter((e) => e.minute <= minute);
   const score = shown.length ? shown[shown.length - 1].score : [0, 0];
-  const finished = minute >= 90;
+  const finished = minute >= (match.duration ?? 90);
   const homeGoals = finished ? match.home.goals : score[0];
   const awayGoals = finished ? match.away.goals : score[1];
 
@@ -231,13 +235,13 @@ export default function MatchPage({ matchId }: { matchId?: string }) {
           </div>
         </div>
         <div className="h-1 w-full bg-white/6">
-          <div className="h-full bg-turf-500 transition-all" style={{ width: `${(minute / 90) * 100}%` }} />
+          <div className="h-full bg-turf-500 transition-all" style={{ width: `${(minute / (match.duration ?? 90)) * 100}%` }} />
         </div>
         <div className="flex items-center justify-center gap-2 p-3">
           <Button variant="outline" size="sm" onClick={() => setPlaying((p) => !p)} disabled={finished}>
             {playing ? <Pause size={14} /> : <Play size={14} />} {playing ? "Pausar" : "Reanudar"}
           </Button>
-          <Button variant="subtle" size="sm" onClick={() => { setPlaying(false); setMinute(90); }}>
+          <Button variant="subtle" size="sm" onClick={() => { setPlaying(false); setMinute(match.duration ?? 90); }}>
             <FastForward size={14} /> Ver resultado
           </Button>
         </div>

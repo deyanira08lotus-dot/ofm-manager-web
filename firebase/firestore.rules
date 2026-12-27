@@ -388,6 +388,23 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // ---- Ranking de amistosos (ELO): cada manager escribe SOLO su propio puntaje
+    match /friendlyRatings/{rid} {
+      allow read: if signedIn();
+      allow create: if isOwner(rid)
+                    && request.resource.data.uid == rid
+                    && request.resource.data.elo >= 100 && request.resource.data.elo <= 3000
+                    && request.resource.data.played <= 1;
+      allow update: if isOwner(rid)
+                    && request.resource.data.uid == rid
+                    && request.resource.data.elo >= 100 && request.resource.data.elo <= 3000
+                    && request.resource.data.elo <= resource.data.elo + 40
+                    && request.resource.data.elo >= resource.data.elo - 40
+                    && request.resource.data.played >= resource.data.played
+                    && request.resource.data.played <= resource.data.played + 1;
+      allow delete: if false;
+    }
+
     /* Rankings agregados: los escribe SOLO el cron `rebuildRankings`.
        Una lectura devuelve el top completo (coste O(1) por usuario).       */
     match /rankings/{doc}       { allow read: if signedIn(); allow write: if false; }

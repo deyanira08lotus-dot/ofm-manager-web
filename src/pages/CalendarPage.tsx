@@ -46,7 +46,7 @@ export default function CalendarPage() {
   const {
     club, world, competitions, league, playFriendlyMatch, startLiveFriendly, scheduleFriendly, cancelScheduledFriendly, simulating, user,
     challengesIn, challengesOut, sendFriendlyChallenge, respondFriendlyChallenge, startLiveChallenge, refreshChallenges,
-    openSessions, hostOpenPvp, guestJoinPvp,
+    openSessions, hostOpenPvp, guestJoinPvp, myRating,
   } = useGame();
   const humans = useMemo(
     () => (world ? world.members.filter((m) => m.ownerUid && !m.isAi && m.ownerUid !== user?.uid) : []),
@@ -470,6 +470,10 @@ export default function CalendarPage() {
 
       <Card dense title="Amistosos con managers reales" subtitle="Desafiá a otro usuario; si acepta, dirigís el partido en directo">
         <div className="space-y-3 px-4 pb-4">
+          <p className="text-[11px] text-white/45">
+            Tu ELO de amistosos: <b className="text-white/75">{myRating?.elo ?? 1000}</b>
+            {myRating ? ` · ${myRating.won}V ${myRating.drawn}E ${myRating.lost}D` : " · todavía sin partidos"}. Si hay empate, se define por prórroga y penales.
+          </p>
           {humans.length === 0 ? (
             <p className="text-sm text-white/50">
               Todavía no hay otros managers reales en tu liga mundial. Cuando se sumen, vas a poder desafiarlos desde acá.

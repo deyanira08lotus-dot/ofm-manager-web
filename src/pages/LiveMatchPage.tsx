@@ -4,10 +4,12 @@
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  ArrowRightLeft, Check, ChevronsRight, Flag, Gauge, Loader2, Megaphone, Pause, Play, Radio, Timer, Zap,
+  ArrowRightLeft, Check, ChevronsRight, Flag, Gauge, Loader2, Megaphone, Pause, Play, Radio, Timer, Volume2, VolumeX, Zap,
 } from "lucide-react";
 import { Badge, Bar, Button, Card, EmptyState, Modal, Select } from "@/components/ui";
 import { MatchPitch } from "@/components/MatchPitch";
+import { Crowd } from "@/components/pitch/crowd";
+import { recentComments } from "@/game/commentary";
 import { useGame } from "@/state/GameContext";
 import { POSITION_MAP } from "@/game/data/traits";
 import {
@@ -32,6 +34,12 @@ export default function LiveMatchPage() {
   const [pauseKey, setPauseKey] = useState(true);
   const [replayKey, setReplayKey] = useState(0);
   const htShown = useRef<string | null>(null);
+  const etShown = useRef<string | null>(null);
+  const crowd = useRef<Crowd | null>(null);
+  const seenPlays = useRef(0);
+  const [sound, setSound] = useState<boolean>(() => {
+    try { return localStorage.getItem("fm.crowd") === "1"; } catch { return false; }
+  });
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null);
   const [subOut, setSubOut] = useState<string | null>(null);
@@ -65,6 +73,11 @@ export default function LiveMatchPage() {
       setAuto(false);
       return;
     }
+    if (liveMatch.minute === 90 && liveMatch.endMinute === 120 && etShown.current !== liveMatch.id) {
+      etShown.current = liveMatch.id;
+      setAuto(false);
+      return;
+    }
     const hadNewEvent = liveMatch.events.length > lastEventCount.current;
     const fresh = liveMatch.events.slice(lastEventCount.current);
     lastEventCount.current = liveMatch.events.length;
@@ -84,11 +97,48 @@ export default function LiveMatchPage() {
     if (liveMatch?.finished) setAuto(false);
   }, [liveMatch?.finished]);
 
+  // Hinchada: el navegador exige un toque del usuario para sonar, así que se activa con el botón o el primer toque
+  useEffect(() => {
+    if (!crowd.current) crowd.current = new Crowd();
+    const c = crowd.current;
+    if (!sound) { c.stop(); return; }
+    if (c.running) return;
+    c.start();
+    if (c.running) return;
+    const arm = () => { c.start(); };
+    window.addEventListener("pointerdown", arm, { once: true });
+    return () => window.removeEventListener("pointerdown", arm);
+  }, [sound]);
+  useEffect(() => () => { crowd.current?.stop(); }, []);
+
+  useEffect(() => {
+    const c = crowd.current;
+    if (!liveMatch || !c || !c.running) { seenPlays.current = liveMatch?.plays?.length ?? 0; return; }
+    const plays = liveMatch.plays ?? [];
+    const fresh = plays.slice(seenPlays.current);
+    seenPlays.current = plays.length;
+    if (fresh.length > 3) return; // salto grande (+5 min, final): sin ruido
+    for (const pl of fresh) {
+      if (pl.outcome === "goal") c.roar();
+      else if (pl.outcome === "save" || pl.outcome === "corner") c.gasp();
+      else if (pl.outcome === "miss") c.groan();
+    }
+    if (liveMatch.minute === 45 || liveMatch.minute === 90 || liveMatch.finished) c.whistle(liveMatch.finished);
+    c.setIntensity(Math.min(1, (Math.abs(liveMatch.momentum) / 100) + (liveMatch.minute > 75 ? 0.25 : 0)));
+  }, [liveMatch]);
+
   useEffect(() => {
     feedRef.current?.scrollTo({ top: 0, behavior: "smooth" });
   }, [liveMatch?.minute]);
 
   const advice = useMemo(() => (liveMatch ? dugoutAdvice(liveMatch) : []), [liveMatch]);
+  const comments = useMemo(() => (liveMatch ? recentComments(liveMatch, 4) : []), [liveMatch]);
+  function toggleSound() {
+    const v = !sound;
+    setSound(v);
+    try { localStorage.setItem("fm.crowd", v ? "1" : "0"); } catch { /* sin storage */ }
+    if (v) { crowd.current ??= new Crowd(); crowd.current.start(); }
+  }
 
   if (!liveMatch && pvpWaiting) {
     return (
@@ -179,7 +229,7 @@ export default function LiveMatchPage() {
       {/* Marcador */}
       <div className="overflow-hidden rounded-3xl border border-white/8 bg-gradient-to-b from-ink-850 to-ink-900/80 shadow-[0_6px_18px_-12px_rgba(22,32,46,0.3)]">
         <div className="px-4 py-2.5 text-center text-[11px] uppercase tracking-widest text-white/35">
-          {liveMatch.competition} · {liveMatch.finished ? "FINALIZADO" : "EN DIRECTO"}
+          {liveMatch.competition} · {liveMatch.finished ? "FINALIZADO" : liveMatch.minute > 90 ? "PRÓRROGA" : "EN DIRECTO"}
         </div>
         <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3 px-4 pb-3">
           <div className="flex flex-col items-center gap-1.5">
@@ -192,6 +242,9 @@ export default function LiveMatchPage() {
           <div className="text-center">
             <p className="text-4xl font-black tabular-nums">{liveMatch.goals.home} - {liveMatch.goals.away}</p>
             <p className="mt-0.5 text-sm font-bold text-turf-300">{liveMatch.minute}'</p>
+            {liveMatch.shootout && (
+              <p className="text-[11px] font-bold text-amber-300">Penales {liveMatch.shootout.home}-{liveMatch.shootout.away}</p>
+            )}
           </div>
           <div className="flex flex-col items-center gap-1.5">
             <div className="flex h-12 w-12 items-center justify-center rounded-2xl text-xs font-black text-[#fff] shadow-md"
@@ -223,11 +276,15 @@ export default function LiveMatchPage() {
         </div>
 
         <div className="h-1 w-full bg-white/6">
-          <div className="h-full bg-turf-500 transition-all" style={{ width: `${(liveMatch.minute / 90) * 100}%` }} />
+          <div className="h-full bg-turf-500 transition-all" style={{ width: `${(liveMatch.minute / (liveMatch.endMinute ?? 90)) * 100}%` }} />
         </div>
 
         {/* Controles */}
         <div className="flex flex-wrap items-center justify-center gap-2 p-3">
+          <button onClick={toggleSound} title="Hinchada"
+                  className={`flex items-center gap-1 rounded-lg border px-2 py-1.5 text-[11px] font-semibold ${sound ? "border-turf-500/40 bg-turf-500/15 text-turf-300" : "border-white/10 bg-white/4 text-white/50"}`}>
+            {sound ? <Volume2 size={13} /> : <VolumeX size={13} />} Hinchada
+          </button>
           {!liveMatch.finished && isGuest ? (
             <p className="px-2 text-center text-xs text-white/50">
               Partido en vivo con otro manager: el anfitrión controla el ritmo. Vos podés hacer cambios e instrucciones cuando quieras.
@@ -250,8 +307,8 @@ export default function LiveMatchPage() {
               <Button size="sm" variant="outline" onClick={() => { setAuto(false); advanceLiveMatch(liveMatch.minute + 5); }}>
                 <ChevronsRight size={14} /> +5 min
               </Button>
-              <Button size="sm" variant="outline" onClick={() => { setAuto(false); advanceLiveMatch(liveMatch.minute < 45 ? 45 : 90); }}>
-                <Timer size={14} /> {liveMatch.minute < 45 ? "Al descanso" : "Al final"}
+              <Button size="sm" variant="outline" onClick={() => { setAuto(false); advanceLiveMatch(liveMatch.minute < 45 ? 45 : (liveMatch.endMinute ?? 90)); }}>
+                <Timer size={14} /> {liveMatch.minute < 45 ? "Al descanso" : liveMatch.minute >= 90 ? "Al final de la prórroga" : "Al final"}
               </Button>
             </>
           ) : (
@@ -311,6 +368,39 @@ export default function LiveMatchPage() {
             </button>
           )}
         </div>
+      )}
+
+      {comments.length > 0 && (
+        <div className="space-y-1 rounded-2xl border border-white/8 bg-ink-900/50 px-3 py-2.5">
+          <p className="text-[10px] font-bold uppercase tracking-widest text-white/35">Relato</p>
+          {comments.map((c, i) => (
+            <p key={`${c.minute}-${i}`}
+               className={`text-[13px] leading-snug ${i === 0 ? "font-semibold" : "opacity-60"} ${
+                 c.tone === "hot" ? "text-amber-200" : c.tone === "warm" ? "text-white/80" : "text-white/55"}`}>
+              <span className="mr-1.5 text-[11px] tabular-nums text-white/35">{c.minute}'</span>{c.text}
+            </p>
+          ))}
+        </div>
+      )}
+
+      {liveMatch.shootout && (
+        <Card title="Tanda de penales" subtitle={`${liveMatch.teams[liveMatch.shootout.winner].name} gana ${Math.max(liveMatch.shootout.home, liveMatch.shootout.away)}-${Math.min(liveMatch.shootout.home, liveMatch.shootout.away)}`}>
+          <div className="space-y-2">
+            {(["home", "away"] as const).map((side) => (
+              <div key={side}>
+                <p className="mb-1 text-[11px] font-semibold text-white/60">{liveMatch.teams[side].name}</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {liveMatch.shootout!.kicks.filter((k) => k.side === side).map((k, i) => (
+                    <span key={i} title={k.name}
+                          className={`rounded-lg px-2 py-1 text-[11px] font-bold ${k.scored ? "bg-turf-500/20 text-turf-300" : "bg-rose-500/20 text-rose-300"}`}>
+                      {k.scored ? "⚽" : "✕"} {k.name.split(" ").slice(-1)[0]}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        </Card>
       )}
 
       {msg && (
@@ -464,7 +554,7 @@ export default function LiveMatchPage() {
                 <Button variant="ghost" size="sm" onClick={() => { abandonLiveMatch(); navigate("/liga"); }}>
                   Abandonar
                 </Button>
-                <Button variant="outline" size="sm" onClick={() => { setAuto(false); advanceLiveMatch(90); }}>
+                <Button variant="outline" size="sm" onClick={() => { setAuto(false); advanceLiveMatch(120); }}>
                   <Zap size={13} /> Terminar ya
                 </Button>
               </div>

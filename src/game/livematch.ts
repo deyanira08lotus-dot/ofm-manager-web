@@ -42,6 +42,22 @@ export interface LivePlayerState {
   conceded: number;
   rating: number;
   started: boolean;
+  /** Se lesionó en este partido */
+  injured?: boolean;
+}
+
+export interface ShootoutKick {
+  side: Side;
+  playerId: string;
+  name: string;
+  scored: boolean;
+}
+
+export interface Shootout {
+  kicks: ShootoutKick[];
+  home: number;
+  away: number;
+  winner: Side;
 }
 
 export interface LiveMatchState {
@@ -80,6 +96,12 @@ export interface LiveMatchState {
   humanSides?: Side[];
   /** Ajustes tácticos usados por cada lado */
   adjBy?: Record<Side, number>;
+  /** Si hay empate a los 90: prórroga y penales (amistosos) */
+  shootoutOnDraw?: boolean;
+  /** Minuto en el que termina el partido (90, o 120 si hay prórroga) */
+  endMinute?: number;
+  /** Tanda de penales, si la hubo */
+  shootout?: Shootout;
 }
 
 /** Lado que dirige quien mira la pantalla */
@@ -170,6 +192,7 @@ export function createLiveMatch(input: {
   simSide?: Side;
   viewSide?: Side;
   humanSides?: Side[];
+  shootoutOnDraw?: boolean;
 }): LiveMatchState {
   const userSide: Side = input.simSide ?? (input.home.isUser ? "home" : "away");
   const state: LiveMatchState = {
@@ -183,6 +206,7 @@ export function createLiveMatch(input: {
     neutral: input.neutral ?? false,
     userSide,
     ...(input.viewSide ? { viewSide: input.viewSide } : {}),
+    ...(input.shootoutOnDraw ? { shootoutOnDraw: true } : {}),
     ...(input.humanSides ? { humanSides: input.humanSides, adjBy: { home: 0, away: 0 } } : {}),
     minute: 0,
     finished: false,
@@ -305,7 +329,8 @@ export interface AdvanceResult {
 export function advanceLive(state: LiveMatchState, toMinute: number): AdvanceResult {
   if (state.finished) return { state, newEvents: [] };
   const next: LiveMatchState = JSON.parse(JSON.stringify(state));
-  const target = Math.min(90, Math.max(next.minute, Math.round(toMinute)));
+  const cap = next.endMinute ?? 90;
+  const target = Math.min(cap, Math.max(next.minute, Math.round(toMinute)));
   const newEvents: MatchEvent[] = [];
 
   const push = (e: Omit<MatchEvent, "score">) => {
@@ -347,6 +372,9 @@ export function advanceLive(state: LiveMatchState, toMinute: number): AdvanceRes
     if (minute === 45) {
       push({ minute, type: "info", side: "none", text: `Descanso: ${next.teams.home.short} ${next.goals.home} - ${next.goals.away} ${next.teams.away.short}.` });
     }
+    if (minute === 105) {
+      push({ minute, type: "info", side: "none", text: `Descanso de la prórroga: ${next.teams.home.short} ${next.goals.home} - ${next.goals.away} ${next.teams.away.short}.` });
+    }
 
     for (const side of sides) {
       const foe = other(side);
@@ -385,6 +413,7 @@ export function advanceLive(state: LiveMatchState, toMinute: number): AdvanceRes
         const victim = rng.pick(onPitch);
         if (victim) {
           victim.onPitch = false;
+          victim.injured = true;
           push({ minute, type: "injury", side, playerName: victim.player.name, text: `${victim.player.name} cae lesionado y no puede continuar.` });
           // La IA repone automáticamente; el usuario decide
           if (!isHumanSide(next, side)) autoSub(next, side, minute, rng, push);
@@ -411,17 +440,85 @@ export function advanceLive(state: LiveMatchState, toMinute: number): AdvanceRes
     next.stats.away.possession = 100 - homePoss;
   }
 
-  if (next.minute >= 90 && !next.finished) {
-    next.finished = true;
-    push({
-      minute: 90,
-      type: "info",
-      side: "none",
-      text: `Final del encuentro: ${next.teams.home.name} ${next.goals.home} - ${next.goals.away} ${next.teams.away.name}.`,
-    });
+  if (next.minute >= cap && !next.finished) {
+    if (cap === 90 && next.shootoutOnDraw && next.goals.home === next.goals.away) {
+      next.endMinute = 120;
+      push({ minute: 90, type: "info", side: "none", text: `Empate a ${next.goals.home} al final del tiempo reglamentario: ¡hay prórroga!` });
+      if (Math.round(toMinute) > 90) {
+        const more = advanceLive(next, toMinute);
+        return { state: more.state, newEvents: [...newEvents, ...more.newEvents] };
+      }
+    } else {
+      next.finished = true;
+      if (next.shootoutOnDraw && next.goals.home === next.goals.away) {
+        runShootout(next, push);
+      }
+      push({
+        minute: next.minute,
+        type: "info",
+        side: "none",
+        text: `Final del encuentro: ${next.teams.home.name} ${next.goals.home} - ${next.goals.away} ${next.teams.away.name}.` +
+          (next.shootout ? ` Penales ${next.shootout.home}-${next.shootout.away}.` : ""),
+      });
+    }
   }
 
   return { state: next, newEvents };
+}
+
+/** Tanda de penales determinista: 5 por equipo y muerte súbita */
+function runShootout(state: LiveMatchState, push: (e: Omit<MatchEvent, "score">) => void) {
+  const rng = new Rng(`${state.seed}:pens`);
+  const sides: Side[] = ["home", "away"];
+  const takers: Record<Side, LivePlayerState[]> = { home: [], away: [] };
+  const keeper: Record<Side, LivePlayerState | undefined> = { home: undefined, away: undefined };
+  for (const side of sides) {
+    const on = onPitchPlayers(state, side);
+    keeper[side] = on.find((s) => s.player.position === "GK");
+    takers[side] = on.filter((s) => s.player.position !== "GK")
+      .sort((a, b) => (b.player.attributes.finishing + b.player.attributes.composure) - (a.player.attributes.finishing + a.player.attributes.composure));
+    if (!takers[side].length) takers[side] = on;
+  }
+  const kicks: ShootoutKick[] = [];
+  const score: Record<Side, number> = { home: 0, away: 0 };
+  const taken: Record<Side, number> = { home: 0, away: 0 };
+  push({ minute: 120, type: "info", side: "none", text: "¡Se define por penales!" });
+
+  const shoot = (side: Side) => {
+    const foe: Side = side === "home" ? "away" : "home";
+    const list = takers[side];
+    const t = list[taken[side] % list.length];
+    taken[side]++;
+    const gk = keeper[foe];
+    const skill = (t.player.attributes.finishing * 0.45 + t.player.attributes.composure * 0.55);
+    const gkSkill = gk ? (gk.player.attributes.reflexes * 0.5 + gk.player.attributes.oneOnOne * 0.5) : 55;
+    const p = clamp(0.76 + (skill - 70) / 220 - (gkSkill - 70) / 330, 0.5, 0.92);
+    const scored = rng.chance(p);
+    if (scored) score[side]++;
+    kicks.push({ side, playerId: t.player.id, name: t.player.name, scored });
+    push({
+      minute: 120, type: "info", side,
+      playerName: t.player.name,
+      text: scored ? `Penal: ${t.player.name} marca. (${score.home}-${score.away})` : `Penal: ${t.player.name} falla${gk ? ` ante ${gk.player.name}` : ""}. (${score.home}-${score.away})`,
+    });
+  };
+
+  let decided = false;
+  for (let round = 0; round < 5 && !decided; round++) {
+    for (const side of sides) {
+      shoot(side);
+      const foe: Side = side === "home" ? "away" : "home";
+      const left: Record<Side, number> = { home: 5 - taken.home, away: 5 - taken.away };
+      if (score[side] > score[foe] + left[foe] || score[foe] > score[side] + left[side]) { decided = true; break; }
+    }
+  }
+  let guard = 0;
+  while (score.home === score.away && guard++ < 30) {
+    shoot("home");
+    shoot("away");
+  }
+  if (score.home === score.away) score[rng.chance(0.5) ? "home" : "away"]++;
+  state.shootout = { kicks, home: score.home, away: score.away, winner: score.home > score.away ? "home" : "away" };
 }
 
 function resolveChance(
@@ -710,6 +807,14 @@ export function buildResult(state: LiveMatchState): MatchResult {
       morale: Math.round(clamp(s.player.morale + res * 3.4 + perfDelta * 0.25, 10, 99)),
       fitness: Math.round(clamp(s.player.fitness - Math.min(42, s.fatigue * 1.05), 18, 100)),
     };
+    if (s.injured) {
+      conditionUpdates[line.playerId].injuryDays = 3 + Math.floor(new Rng(`${state.seed}:inj:${line.playerId}`).next() * 40);
+      conditionUpdates[line.playerId].injuryName = "Lesión muscular";
+    } else if (s.red > 0 && state.fixtureId) {
+      // Expulsión en partido oficial: sanción (≈ 1 partido por doble amarilla, 2 por roja directa)
+      conditionUpdates[line.playerId].injuryDays = s.yellow === 0 ? 10 : 5;
+      conditionUpdates[line.playerId].injuryName = s.yellow === 0 ? "Sanción (roja directa)" : "Sanción (doble amarilla)";
+    }
     statUpdates[line.playerId] = {
       apps: line.minutes > 0 ? 1 : 0,
       goals: line.goals,
@@ -756,6 +861,8 @@ export function buildResult(state: LiveMatchState): MatchResult {
     motm: best ? { name: best.l.name, rating: best.l.rating, side: best.side } : null,
     conditionUpdates,
     statUpdates,
+    ...(state.shootout ? { penalties: { home: state.shootout.home, away: state.shootout.away, winner: state.shootout.winner } } : {}),
+    duration: state.endMinute ?? 90,
   };
 }
 
@@ -850,7 +957,7 @@ export function replayLive(fresh: LiveMatchState, actions: LiveAction[], toMinut
     }
   };
   applyUpTo(0);
-  for (let m = 1; m <= Math.min(90, toMinute); m++) {
+  for (let m = 1; m <= Math.min(120, toMinute); m++) {
     st = advanceLive(st, m).state;
     applyUpTo(m);
   }
