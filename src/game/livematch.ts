@@ -20,7 +20,7 @@ import type {
   ConditionUpdate, MatchEvent, MatchPlayerLine, MatchResult, MatchSideResult,
   MatchTeamInput, MatchTeamStats, StatUpdate,
 } from "./match";
-import { teamPower, type ShotMark } from "./match";
+import { teamPower, type GoalReplayInfo, type ShotMark } from "./match";
 import { POSITION_MAP } from "./data/traits";
 import { Rng, clamp } from "./rng";
 
@@ -1015,7 +1015,22 @@ export function buildResult(state: LiveMatchState): MatchResult {
     ...(state.shootout ? { penalties: { home: state.shootout.home, away: state.shootout.away, winner: state.shootout.winner } } : {}),
     duration: state.endMinute ?? 90,
     shotMap: buildShotMap(state),
+    goalReplays: buildGoalReplays(state),
+    formations: { home: state.teams.home.tactics.formation, away: state.teams.away.tactics.formation },
   };
+}
+
+/** Goles con lo necesario para animarlos de nuevo en el informe */
+function buildGoalReplays(state: LiveMatchState): GoalReplayInfo[] {
+  const nameOf = (id?: string) => {
+    if (!id) return undefined;
+    for (const side of ["home", "away"] as Side[]) { const s = state.squads[side][id]; if (s) return s.player.name; }
+    return undefined;
+  };
+  return (state.plays ?? []).filter((p) => p.outcome === "goal").map((p) => ({
+    minute: p.minute, side: p.side, route: p.route, ...(p.set ? { set: p.set } : {}),
+    shooterId: p.shooterId, assisterId: p.assisterId, shooter: nameOf(p.shooterId), assister: nameOf(p.assisterId),
+  }));
 }
 
 /** Posición aproximada de cada remate según la vía de ataque (determinista a partir del minuto y el rematador) */

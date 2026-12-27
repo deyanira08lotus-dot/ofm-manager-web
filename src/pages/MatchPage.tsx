@@ -10,6 +10,7 @@ import { formatGameDate } from "@/game/time";
 import { navigate } from "@/lib/router";
 import type { MatchEvent, MatchResult, MatchSideResult } from "@/game/match";
 import { POSITION_MAP } from "@/game/data/traits";
+import GoalReplay from "@/components/GoalReplay";
 
 const EVENT_ICON: Record<MatchEvent["type"], string> = {
   goal: "⚽", save: "🧤", miss: "😖", card: "🟨", sub: "🔄", injury: "🚑", info: "📣",
@@ -270,6 +271,10 @@ export default function MatchPage({ matchId }: { matchId?: string }) {
 
         {/* Estadísticas */}
         <div className="space-y-5">
+          {finished && match.goalReplays && match.goalReplays.length > 0 && (
+            <Card title="Repetición de goles"><GoalReplay match={match} /></Card>
+          )}
+          {finished && match.shotMap && match.shotMap.length > 0 && <TacticalReportCard match={match} />}
           {finished && match.shotMap && match.shotMap.length > 0 && <ShotMapCard match={match} />}
           <Card title="Estadísticas del partido">
             <div className="space-y-3">
@@ -367,6 +372,62 @@ function ShotMapCard({ match }: { match: MatchResult }) {
           </div>
         ))}
       </div>
+    </Card>
+  );
+}
+
+/** Informe táctico: qué pasó antes y después de cada cambio o instrucción del usuario */
+function TacticalReportCard({ match }: { match: MatchResult }) {
+  const us: "home" | "away" = match.userSide ?? "home";
+  const shots = match.shotMap ?? [];
+  const total = match.duration ?? 90;
+  const goalsAt = (from: number, to: number, side: "home" | "away") =>
+    match.events.filter((e) => e.type === "goal" && e.side === side && e.minute > from && e.minute <= to).length;
+  const shotsAt = (from: number, to: number, side: "home" | "away") =>
+    shots.filter((s) => s.side === side && s.minute > from && s.minute <= to).length;
+  const foeSide = us === "home" ? "away" : "home";
+
+  const moves = match.events
+    .filter((e) => e.side === us && (e.type === "sub" || e.text.startsWith("Instrucción desde el banquillo")))
+    .filter((e) => e.minute > 0);
+  if (!moves.length) {
+    return (
+      <Card title="Informe táctico" subtitle="Cambios e instrucciones">
+        <p className="text-xs text-white/50">No hiciste cambios ni instrucciones: el partido se jugó con el plan inicial.</p>
+      </Card>
+    );
+  }
+  const rows = moves.map((e) => {
+    const win = 12;
+    const before = Math.min(win, e.minute);
+    const after = Math.min(win, total - e.minute);
+    if (before < 5 || after < 5) return { e, verdict: "none" as const, text: "Demasiado cerca del inicio o del final para medir el efecto." };
+    const rate = (n: number, mins: number) => (n / mins) * 10;
+    const net = (from: number, to: number, mins: number) =>
+      rate(shotsAt(from, to, us), mins) - rate(shotsAt(from, to, foeSide), mins) + 3 * (rate(goalsAt(from, to, us), mins) - rate(goalsAt(from, to, foeSide), mins));
+    const nb = net(e.minute - before, e.minute, before);
+    const na = net(e.minute, e.minute + after, after);
+    const d = na - nb;
+    const detail = `Remates ${shotsAt(e.minute - before, e.minute, us)}–${shotsAt(e.minute - before, e.minute, foeSide)} antes · ${shotsAt(e.minute, e.minute + after, us)}–${shotsAt(e.minute, e.minute + after, foeSide)} después`;
+    return { e, verdict: d > 0.6 ? ("good" as const) : d < -0.6 ? ("bad" as const) : ("flat" as const), text: detail };
+  });
+  const good = rows.filter((r) => r.verdict === "good").length;
+  const bad = rows.filter((r) => r.verdict === "bad").length;
+  return (
+    <Card title="Informe táctico" subtitle={`${moves.length} decisiones · ${good} mejoraron el partido${bad ? ` · ${bad} empeoraron` : ""}`}>
+      <div className="space-y-1.5">
+        {rows.map((r, i) => (
+          <div key={i} className={`rounded-lg px-3 py-2 text-xs ${
+            r.verdict === "good" ? "bg-emerald-500/10 text-emerald-300" :
+            r.verdict === "bad" ? "bg-rose-500/10 text-rose-300" : "bg-white/5 text-white/60"}`}>
+            <p className="font-semibold">{r.e.minute}' · {r.e.text.replace("Instrucción desde el banquillo — ", "")}</p>
+            <p className="mt-0.5 text-[11px] opacity-80">
+              {r.verdict === "good" ? "Funcionó. " : r.verdict === "bad" ? "No funcionó. " : r.verdict === "flat" ? "Sin cambio claro. " : ""}{r.text}
+            </p>
+          </div>
+        ))}
+      </div>
+      <p className="mt-2 text-[10px] text-white/35">Compara los 12 minutos antes y después de cada decisión (remates y goles). Es una guía, no una verdad absoluta.</p>
     </Card>
   );
 }

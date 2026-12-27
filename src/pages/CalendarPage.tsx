@@ -8,7 +8,7 @@ import { CalendarDays, ChevronLeft, ChevronRight } from "lucide-react";
 import { Badge, Button, Card, EmptyState } from "@/components/ui";
 import { useGame } from "@/state/GameContext";
 import { userFixtures, isPlayable } from "@/game/league";
-import { worldMember } from "@/game/multiplayer";
+import { headToHead, worldMember } from "@/game/multiplayer";
 import {
   cupTeam,
   cupPlayable,
@@ -568,9 +568,16 @@ export default function CalendarPage() {
                 </div>
               )}
               {c.status === "jugada" && (
-                <p className="text-xs text-white/60">
-                  Jugado: {c.fromHome ? c.fromClubName : c.toClubName} {c.homeGoals}–{c.awayGoals} {c.fromHome ? c.toClubName : c.fromClubName}
-                </p>
+                <div className="space-y-2">
+                  <p className="text-xs text-white/60">
+                    Jugado: {c.fromHome ? c.fromClubName : c.toClubName} {c.homeGoals}–{c.awayGoals} {c.fromHome ? c.toClubName : c.fromClubName}
+                  </p>
+                  <H2H myUid={user?.uid} rivalUid={c.toUid} all={[...challengesIn, ...challengesOut]} />
+                  <Button size="sm" variant="outline" onClick={async () => {
+                    const err = await sendFriendlyChallenge({ clubId: c.toClubId, clubName: c.toClubName, uid: c.toUid }, !c.fromHome);
+                    setChMsg(err ? { text: err, ok: false } : { text: `Revancha enviada a ${c.toClubName}.`, ok: true });
+                  }}>🔁 Pedir revancha</Button>
+                </div>
               )}
             </div>
           ))}
@@ -603,6 +610,13 @@ export default function CalendarPage() {
               <p className="text-xs text-white/60">
                 {c.fromHome ? c.fromClubName : c.toClubName} {c.homeGoals}–{c.awayGoals} {c.fromHome ? c.toClubName : c.fromClubName}
               </p>
+              <div className="mt-2 space-y-2">
+                <H2H myUid={user?.uid} rivalUid={c.fromUid} all={[...challengesIn, ...challengesOut]} />
+                <Button size="sm" variant="outline" onClick={async () => {
+                  const err = await sendFriendlyChallenge({ clubId: c.fromClubId, clubName: c.fromClubName, uid: c.fromUid }, !c.fromHome);
+                  setChMsg(err ? { text: err, ok: false } : { text: `Revancha enviada a ${c.fromClubName}.`, ok: true });
+                }}>🔁 Pedir revancha</Button>
+              </div>
             </div>
           ))}
 
@@ -610,5 +624,17 @@ export default function CalendarPage() {
         </div>
       </Card>
     </div>
+  );
+}
+
+/** Historial entre dos managers: victorias, empates y derrotas */
+function H2H({ myUid, rivalUid, all }: { myUid?: string; rivalUid: string; all: import("@/game/multiplayer").FriendlyChallenge[] }) {
+  if (!myUid) return null;
+  const h = headToHead(myUid, rivalUid, all);
+  if (h.played === 0) return null;
+  return (
+    <p className="text-[11px] text-white/50">
+      Historial: <b className="text-emerald-300">{h.w}G</b> · <b>{h.d}E</b> · <b className="text-rose-300">{h.l}P</b> · goles {h.gf}–{h.ga} ({h.played} partidos)
+    </p>
   );
 }

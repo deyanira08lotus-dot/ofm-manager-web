@@ -554,9 +554,37 @@ export interface FriendlyChallenge {
   resolvedAt?: number;
   homeGoals?: number;
   awayGoals?: number;
+  /** Uid del ganador (cuenta los penales); ausente si no hubo ganador registrado */
+  winnerUid?: string | null;
+  /** Si el desafío es un partido de un torneo de managers */
+  cupId?: string;
+  cupMatchId?: string;
+}
+
+/** Marcador histórico entre yo y otro manager, a partir de los desafíos jugados */
+export function headToHead(myUid: string, rivalUid: string, challenges: FriendlyChallenge[]): { w: number; d: number; l: number; gf: number; ga: number; played: number } {
+  const seen = new Set<string>();
+  const out = { w: 0, d: 0, l: 0, gf: 0, ga: 0, played: 0 };
+  for (const c of challenges) {
+    if (c.status !== "jugada" || seen.has(c.id)) continue;
+    const mine = c.fromUid === myUid && c.toUid === rivalUid;
+    const theirs = c.toUid === myUid && c.fromUid === rivalUid;
+    if (!mine && !theirs) continue;
+    seen.add(c.id);
+    const myHome = mine ? c.fromHome : !c.fromHome;
+    const hg = c.homeGoals ?? 0;
+    const ag = c.awayGoals ?? 0;
+    const gf = myHome ? hg : ag;
+    const ga = myHome ? ag : hg;
+    out.played++; out.gf += gf; out.ga += ga;
+    if (c.winnerUid) { if (c.winnerUid === myUid) out.w++; else out.l++; }
+    else if (gf > ga) out.w++; else if (gf < ga) out.l++; else out.d++;
+  }
+  return out;
 }
 
 export function buildChallenge(params: {
+  cup?: { cupId: string; matchId: string };
   fromClub: Club;
   fromUid: string;
   toClubId: string;
@@ -576,7 +604,64 @@ export function buildChallenge(params: {
     fromHome: params.fromHome,
     status: "pendiente",
     createdAt: Date.now(),
+    ...(params.cup ? { cupId: params.cup.cupId, cupMatchId: params.cup.matchId } : {}),
   };
+}
+
+/* ------------------------------------------------------------------ */
+/* Torneo entre managers (copa de eliminación directa)                 */
+/* ------------------------------------------------------------------ */
+
+export interface CupEntrant { uid: string; clubId: string; clubName: string; manager: string }
+
+export interface CupResult { winnerUid: string; homeGoals: number; awayGoals: number; fromUid: string; fromHome: boolean; at: number }
+
+export interface ManagerCup {
+  id: string;
+  name: string;
+  size: 4 | 8;
+  creatorUid: string;
+  status: "inscripcion" | "en_juego" | "finalizada";
+  createdAt: number;
+  /** Inscritos (para las reglas de Firestore) */
+  playerUids: string[];
+  players: CupEntrant[];
+  /** Orden del cuadro, fijado al empezar */
+  seeds?: string[];
+  /** Resultados por partido: clave `r{ronda}m{n}` */
+  results?: Record<string, CupResult>;
+  championUid?: string | null;
+}
+
+export interface CupMatch { id: string; round: number; a: string | null; b: string | null; result?: CupResult }
+
+/** Cuadro completo derivado de los inscritos y los resultados (no se guarda: se recalcula) */
+export function cupBracket(cup: ManagerCup): CupMatch[][] {
+  const rounds: CupMatch[][] = [];
+  let current: (string | null)[] = cup.seeds ?? [];
+  if (!current.length) return rounds;
+  let r = 1;
+  while (current.length >= 2) {
+    const matches: CupMatch[] = [];
+    for (let i = 0; i < current.length; i += 2) {
+      const id = `r${r}m${i / 2}`;
+      matches.push({ id, round: r, a: current[i] ?? null, b: current[i + 1] ?? null, result: cup.results?.[id] });
+    }
+    rounds.push(matches);
+    current = matches.map((m) => m.result?.winnerUid ?? null);
+    r++;
+  }
+  return rounds;
+}
+
+/** Mezcla determinista del cuadro a partir del id de la copa */
+export function seedCup(cup: ManagerCup): string[] {
+  const ids = [...cup.playerUids].sort();
+  let h = 2166136261;
+  for (const ch of cup.id) h = Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0;
+  const rnd = () => { h = (Math.imul(h, 1103515245) + 12345) >>> 0; return h / 4294967296; };
+  for (let i = ids.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [ids[i], ids[j]] = [ids[j], ids[i]]; }
+  return ids;
 }
 
 /* ------------------------------------------------------------------ */

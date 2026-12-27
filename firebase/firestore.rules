@@ -461,6 +461,27 @@ service cloud.firestore {
       allow create, delete: if false;
     }
 
+    /* Torneos de managers: cualquiera crea; inscribirse = añadirse a uno mismo; los inscritos registran resultados. */
+    match /managerCups/{cid} {
+      allow read: if signedIn();
+      allow create: if signedIn()
+                    && request.resource.data.creatorUid == request.auth.uid
+                    && request.resource.data.status == 'inscripcion'
+                    && request.resource.data.size in [4, 8]
+                    && request.resource.data.playerUids == [request.auth.uid]
+                    && request.resource.data.players.size() == 1;
+      allow update: if signedIn()
+                    && unchanged('creatorUid') && unchanged('size') && unchanged('createdAt') && unchanged('name')
+                    && request.resource.data.players.size() <= resource.data.size
+                    && (
+                         (resource.data.status == 'inscripcion'
+                           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['players','playerUids','status','seeds'])
+                           && (request.auth.uid in request.resource.data.playerUids))
+                         || (request.auth.uid in resource.data.playerUids)
+                       );
+      allow delete: if false;
+    }
+
     // Todo lo no contemplado queda bloqueado.
     match /{document=**} { allow read, write: if false; }
   }

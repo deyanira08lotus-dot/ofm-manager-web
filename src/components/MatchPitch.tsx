@@ -54,7 +54,7 @@ function hash(str: string) {
 }
 
 /** Asigna cada jugador en cancha a una ranura de la formación (los suplentes heredan la del que sale) */
-const NUM_POOL: Record<Role, number[]> = {
+export const NUM_POOL: Record<Role, number[]> = {
   G: [1, 13, 12],
   D: [2, 3, 4, 5, 6, 15, 16, 24],
   M: [6, 8, 10, 14, 17, 18, 20, 21, 22],
@@ -62,7 +62,7 @@ const NUM_POOL: Record<Role, number[]> = {
 };
 
 /** Número de camiseta único por equipo: el de la ranura si está libre, si no el siguiente libre de su línea */
-function shirtNumber(numMap: Map<string, number>, id: string, preferred: number, role: Role): number {
+export function shirtNumber(numMap: Map<string, number>, id: string, preferred: number, role: Role): number {
   const have = numMap.get(id);
   if (have) return have;
   const taken = new Set(numMap.values());

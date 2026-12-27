@@ -21,6 +21,7 @@ import LineupPage from "@/pages/LineupPage";
 import TrainingPage from "@/pages/TrainingPage";
 import LeaguePage from "@/pages/LeaguePage";
 import CalendarPage from "@/pages/CalendarPage";
+import TournamentPage from "@/pages/TournamentPage";
 import MatchPage from "@/pages/MatchPage";
 import FinancePage from "@/pages/FinancePage";
 import MarketPage from "@/pages/MarketPage";
@@ -93,6 +94,7 @@ function Router() {
     case "entrenamiento": page = <TrainingPage />; break;
     case "liga": page = <LeaguePage />; break;
     case "calendario": page = <CalendarPage />; break;
+    case "torneos": page = <TournamentPage />; break;
     case "partido": page = <MatchPage matchId={param} />; break;
     case "club": page = <ClubPage />; break;
     case "finanzas": page = <FinancePage />; break;

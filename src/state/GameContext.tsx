@@ -82,7 +82,8 @@ import {
   commitWorldLiveResult, nextWorldFixture, playWorldRound, settleOffer, startWorldLeague, validateOffer,
   worldLeagueId, worldMember,
   applyRatingResult, emptyRating, ELO_START, QUICK_CHAT,
-  type FriendlyChallenge, type FriendlyRating, type LiveChatMsg, type LiveSession, type UserTransferOffer, type WorldLeague,
+  cupBracket, seedCup,
+  type FriendlyChallenge, type FriendlyRating, type LiveChatMsg, type LiveSession, type ManagerCup, type UserTransferOffer, type WorldLeague,
 } from "@/game/multiplayer";
 import { SQUAD_MAX } from "@/game/market";
 import { uid } from "@/game/rng";
@@ -205,7 +206,12 @@ interface GameState {
   cancelScheduledFriendly(id: string): Promise<void>;
   challengesIn: FriendlyChallenge[];
   challengesOut: FriendlyChallenge[];
-  sendFriendlyChallenge(target: { clubId: string; clubName: string; uid: string }, fromHome: boolean): Promise<string | null>;
+  sendFriendlyChallenge(target: { clubId: string; clubName: string; uid: string }, fromHome: boolean, cup?: { cupId: string; matchId: string }): Promise<string | null>;
+  managerCups: ManagerCup[];
+  loadManagerCups(): Promise<void>;
+  createManagerCup(name: string, size: 4 | 8): Promise<string | null>;
+  joinManagerCup(id: string): Promise<string | null>;
+  startManagerCup(id: string): Promise<string | null>;
   respondFriendlyChallenge(id: string, accept: boolean): Promise<string | null>;
   startLiveChallenge(id: string): Promise<string | null>;
   /** Partido en vivo con el rival humano conectado */
@@ -310,6 +316,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
   const liveEventCount = useRef<{ id: string; n: number } | null>(null);
   const apiRef = useRef<GameState | null>(null);
   const [challengesOut, setChallengesOut] = useState<FriendlyChallenge[]>([]);
+  const [managerCups, setManagerCups] = useState<ManagerCup[]>([]);
   const [pvpWaiting, setPvpWaiting] = useState<{ challengeId: string; rivalName: string } | null>(null);
   const [pvpId, setPvpId] = useState<string | null>(null);
   const [openSessions, setOpenSessions] = useState<string[]>([]);
@@ -737,7 +744,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
         }
         if (co) setChallengesOut(co);
       });
-    }, 60000);
+    }, 25000);
     return () => window.clearInterval(t);
   }, [user]);
 
@@ -1834,14 +1841,14 @@ export function GameProvider({ children }: { children: ReactNode }) {
         return null;
       },
 
-      async sendFriendlyChallenge(target, fromHome) {
+      async sendFriendlyChallenge(target, fromHome, cup) {
         if (!club || !user) return "Sin sesión";
         if (challengesOut.some((c) => c.toClubId === target.clubId && c.status === "pendiente")) {
           return "Ya le enviaste un desafío a ese manager; espera su respuesta.";
         }
         const ch = buildChallenge({
           fromClub: club, fromUid: user.uid, toClubId: target.clubId,
-          toClubName: target.clubName, toUid: target.uid, fromHome,
+          toClubName: target.clubName, toUid: target.uid, fromHome, cup,
         });
         await backend.sendChallenge(ch);
         setChallengesOut((prev) => [ch, ...prev]);
@@ -1854,6 +1861,42 @@ export function GameProvider({ children }: { children: ReactNode }) {
         const next: FriendlyChallenge = { ...ch, status: accept ? "aceptada" : "rechazada", resolvedAt: Date.now() };
         await backend.updateChallenge(next);
         setChallengesIn((prev) => prev.map((c) => (c.id === id ? next : c)));
+        return null;
+      },
+
+      managerCups,
+      async loadManagerCups() {
+        setManagerCups(await backend.listManagerCups().catch(() => []));
+      },
+      async createManagerCup(name, size) {
+        if (!club || !user) return "Sin sesión";
+        const clean = name.trim().slice(0, 40) || "Copa de Managers";
+        const cup: ManagerCup = {
+          id: uid("cup"), name: clean, size, creatorUid: user.uid, status: "inscripcion", createdAt: Date.now(),
+          playerUids: [user.uid], players: [{ uid: user.uid, clubId: club.id, clubName: club.name, manager: profile?.managerName ?? club.managerName }],
+        };
+        await backend.createManagerCup(cup);
+        setManagerCups(await backend.listManagerCups().catch(() => [cup]));
+        return null;
+      },
+      async joinManagerCup(id) {
+        if (!club || !user) return "Sin sesión";
+        const cup = await backend.getManagerCup(id);
+        if (!cup) return "Torneo no encontrado.";
+        if (cup.status !== "inscripcion") return "La inscripción ya cerró.";
+        if (cup.playerUids.includes(user.uid)) return "Ya estás inscrito.";
+        if (cup.players.length >= cup.size) return "El torneo está lleno.";
+        await backend.joinManagerCup(id, { uid: user.uid, clubId: club.id, clubName: club.name, manager: profile?.managerName ?? club.managerName });
+        setManagerCups(await backend.listManagerCups().catch(() => []));
+        return null;
+      },
+      async startManagerCup(id) {
+        const cup = await backend.getManagerCup(id);
+        if (!cup) return "Torneo no encontrado.";
+        if (cup.status !== "inscripcion") return null;
+        if (cup.players.length < cup.size) return `Faltan ${cup.size - cup.players.length} managers.`;
+        await backend.patchManagerCup(id, { status: "en_juego", seeds: seedCup(cup) });
+        setManagerCups(await backend.listManagerCups().catch(() => []));
         return null;
       },
 
@@ -2107,9 +2150,33 @@ export function GameProvider({ children }: { children: ReactNode }) {
               const done: FriendlyChallenge = {
                 ...ch, status: "jugada", resolvedAt: Date.now(),
                 homeGoals: match.home.goals, awayGoals: match.away.goals,
+                winnerUid: (() => {
+                  const hostWon = match.home.goals !== match.away.goals
+                    ? (match.userSide === "home" ? match.home.goals > match.away.goals : match.away.goals > match.home.goals)
+                    : match.penalties ? match.penalties.winner === match.userSide : null;
+                  return hostWon === null ? null : hostWon ? ch.fromUid : ch.toUid;
+                })(),
               };
               setChallengesOut((prev) => prev.map((c) => (c.id === ch.id ? done : c)));
               backend.updateChallenge(done).catch((e) => console.warn("updateChallenge", e));
+              // Partido de un torneo de managers: se registra el resultado y, si era la final, se corona al campeón
+              if (ch.cupId && ch.cupMatchId && done.winnerUid) {
+                const cupId = ch.cupId;
+                const matchId = ch.cupMatchId;
+                (async () => {
+                  const result = { winnerUid: done.winnerUid as string, homeGoals: match.home.goals, awayGoals: match.away.goals, fromUid: ch.fromUid, fromHome: ch.fromHome, at: Date.now() };
+                  await backend.patchManagerCup(cupId, { [`results.${matchId}`]: result });
+                  const cup = await backend.getManagerCup(cupId);
+                  if (cup) {
+                    const rounds = cupBracket(cup);
+                    const final = rounds[rounds.length - 1]?.[0];
+                    if (final?.result && cup.status !== "finalizada") {
+                      await backend.patchManagerCup(cupId, { status: "finalizada", championUid: final.result.winnerUid });
+                    }
+                  }
+                  setManagerCups(await backend.listManagerCups().catch(() => []));
+                })().catch((e) => console.warn("resultado del torneo", e));
+              }
             }
           }
           if (league) {

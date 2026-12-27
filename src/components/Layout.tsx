@@ -2,11 +2,11 @@
  * src/components/Layout.tsx
  * Shell responsive: sidebar en PC / menú inferior en móvil + topbar con datos del club.
  */
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   Bell, Briefcase, Calendar, CalendarDays, ChevronRight, ClipboardList, Coins, Dumbbell, Gavel, GraduationCap,
   Flag, LayoutDashboard, LogOut, Menu, Newspaper, Settings, ShieldCheck, ShieldHalf, ShoppingCart,
-  Sparkles, Star,
+  Sparkles, Star, Swords,
   MessagesSquare, Radar, Radio, RefreshCw, Trophy, User, Users, WifiOff, X,
 } from "lucide-react";
 import { cn } from "@/utils/cn";
@@ -35,6 +35,7 @@ const NAV: NavItem[] = [
   { to: "/liga", label: "Liga y partidos", icon: <CalendarDays size={18} />, mobile: true },
   { to: "/calendario", label: "Calendario", icon: <Calendar size={18} />, mobile: true },
   { to: "/copas", label: "Copas", icon: <Trophy size={18} /> },
+  { to: "/torneos", label: "Torneos de managers", icon: <Swords size={18} /> },
   { to: "/club", label: "Club", icon: <ShieldHalf size={18} /> },
   { to: "/finanzas", label: "Economía", icon: <Coins size={18} /> },
   { to: "/noticias", label: "Noticias", icon: <Newspaper size={18} /> },
@@ -91,7 +92,24 @@ function ChileClock() {
 export function Layout({ children }: { children: ReactNode }) {
   const {
     club, profile, news, logout, mode, lastSeasonSummary, dismissSeasonSummary, notifications, liveMatch,
+    challengesIn, challengesOut, openSessions,
   } = useGame();
+  const pendingIn = challengesIn.filter((c) => c.status === "pendiente");
+  const waitingRival = challengesIn.find((c) => c.status === "aceptada" && openSessions.includes(c.id));
+  const acceptedOut = challengesOut.find((c) => c.status === "aceptada");
+  const baseTitle = useRef(document.title);
+  const duelAlert = waitingRival
+    ? `⚔️ ${waitingRival.fromManager} te espera en el partido en vivo · toca para unirte`
+    : pendingIn.length
+    ? `⚔️ ${pendingIn[0].fromManager} te desafió a un amistoso${pendingIn.length > 1 ? ` (+${pendingIn.length - 1})` : ""} · toca para responder`
+    : acceptedOut
+    ? `✅ ${acceptedOut.toClubName} aceptó tu desafío · toca para abrir el partido`
+    : null;
+  useEffect(() => {
+    const base = baseTitle.current;
+    document.title = duelAlert ? `(!) ${duelAlert.slice(2, 40)}…` : base;
+    return () => { document.title = base; };
+  }, [duelAlert]);
   const badgeUrl = (profile as { clubBadgeUrl?: string | null } | null)?.clubBadgeUrl ?? null;
   const route = useRoute();
   const [open, setOpen] = useState(false);
@@ -212,6 +230,12 @@ export function Layout({ children }: { children: ReactNode }) {
           <button onClick={() => pwa.applyUpdate()}
                   className="flex w-full items-center justify-center gap-2 bg-sky-500/15 px-4 py-1.5 text-xs font-medium text-sky-700 hover:bg-sky-500/25">
             <RefreshCw size={13} /> Nueva versión disponible · toca para actualizar
+          </button>
+        )}
+        {duelAlert && !liveMatch && !route.path.startsWith("/calendario") && (
+          <button onClick={() => navigate("/calendario")}
+                  className="flex w-full animate-pulse items-center justify-center gap-2 bg-amber-500/25 px-4 py-2 text-xs font-bold text-amber-300 hover:bg-amber-500/35">
+            {duelAlert}
           </button>
         )}
         {liveMatch && !route.path.startsWith("/directo") && (

@@ -14,6 +14,17 @@ import { chemistryBetween } from "./players";
 
 /* ------------------------------- Tipos ------------------------------- */
 
+export interface GoalReplayInfo {
+  minute: number;
+  side: "home" | "away";
+  route: "posesion" | "bandas" | "centro" | "contra" | "largo";
+  set?: "corner" | "freekick" | "penalty";
+  shooterId?: string;
+  assisterId?: string;
+  shooter?: string;
+  assister?: string;
+}
+
 export interface ShotMark {
   minute: number;
   side: "home" | "away";
@@ -104,6 +115,10 @@ export interface MatchResult {
   statUpdates: Record<string, StatUpdate>;
   /** Tanda de penales (solo si el partido terminó empatado y se definió así) */
   penalties?: { home: number; away: number; winner: "home" | "away" };
+  /** Goles del partido en vivo con lo necesario para volver a animarlos */
+  goalReplays?: GoalReplayInfo[];
+  /** Formaciones usadas (para dibujar la cancha en la repetición) */
+  formations?: { home: string; away: string };
   /** Remates del partido en vivo (para el mapa de remates). x: 0 = arco propio del local, 100 = arco del visitante */
   shotMap?: ShotMark[];
   /** Minutos jugados en total (90, o 120 con prórroga) */

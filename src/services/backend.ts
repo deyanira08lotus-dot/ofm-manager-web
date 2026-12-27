@@ -18,7 +18,7 @@ import type { NationalState } from "@/game/national";
 import type { FameState } from "@/game/fame";
 import type { SeasonHistoryState } from "@/game/season";
 import type { CompetitionsState } from "@/game/cups";
-import type { FriendlyChallenge, FriendlyRating, LiveChatMsg, LiveSession, UserTransferOffer, WorldLeague } from "@/game/multiplayer";
+import type { CupEntrant, FriendlyChallenge, FriendlyRating, LiveChatMsg, LiveSession, ManagerCup, UserTransferOffer, WorldLeague } from "@/game/multiplayer";
 import type { LiveAction } from "@/game/livematch";
 import type { ScoutingState } from "@/game/scouting";
 import type { DressingRoomState } from "@/game/dressingroom";
@@ -109,6 +109,12 @@ export interface Backend {
   getOffersFor(uid: string): Promise<UserTransferOffer[]>;
   getOffersFrom(uid: string): Promise<UserTransferOffer[]>;
   updateOffer(offer: UserTransferOffer): Promise<void>;
+  /** Torneos entre managers */
+  listManagerCups(): Promise<ManagerCup[]>;
+  getManagerCup(id: string): Promise<ManagerCup | null>;
+  createManagerCup(cup: ManagerCup): Promise<void>;
+  joinManagerCup(id: string, entrant: CupEntrant): Promise<void>;
+  patchManagerCup(id: string, patch: Record<string, unknown>): Promise<void>;
   sendChallenge(c: FriendlyChallenge): Promise<void>;
   getChallengesFor(uid: string): Promise<FriendlyChallenge[]>;
   getChallengesFrom(uid: string): Promise<FriendlyChallenge[]>;
@@ -156,6 +162,7 @@ const LS = {
   offers: "fm.offers",
   challenges: "fm.challenges",
   liveSessions: "fm.liveSessions",
+  managerCups: "fm.managerCups",
   ratings: "fm.friendlyRatings",
   scouting: "fm.scouting",
   dressing: "fm.dressing",
@@ -506,6 +513,28 @@ const localBackend: Backend = {
   async updateOffer(offer) {
     const all = read<UserTransferOffer[]>(LS.offers, []);
     write(LS.offers, all.map((o) => (o.id === offer.id ? offer : o)));
+  },
+  async listManagerCups() { return read<ManagerCup[]>(LS.managerCups, []); },
+  async getManagerCup(id) { return read<ManagerCup[]>(LS.managerCups, []).find((c) => c.id === id) ?? null; },
+  async createManagerCup(cup) { write(LS.managerCups, [cup, ...read<ManagerCup[]>(LS.managerCups, [])].slice(0, 50)); },
+  async joinManagerCup(id, entrant) {
+    const all = read<ManagerCup[]>(LS.managerCups, []);
+    write(LS.managerCups, all.map((c) => (c.id === id && !c.playerUids.includes(entrant.uid) && c.players.length < c.size
+      ? { ...c, players: [...c.players, entrant], playerUids: [...c.playerUids, entrant.uid] } : c)));
+  },
+  async patchManagerCup(id, patch) {
+    const all = read<ManagerCup[]>(LS.managerCups, []);
+    write(LS.managerCups, all.map((c) => {
+      if (c.id !== id) return c;
+      const next = JSON.parse(JSON.stringify(c)) as Record<string, unknown>;
+      for (const [k, v] of Object.entries(patch)) {
+        if (k.startsWith("results.")) {
+          const res = (next.results ?? {}) as Record<string, unknown>;
+          res[k.slice(8)] = v; next.results = res;
+        } else next[k] = v;
+      }
+      return next as unknown as ManagerCup;
+    }));
   },
   async sendChallenge(c) {
     const all = read<FriendlyChallenge[]>(LS.challenges, []);
@@ -973,6 +1002,28 @@ const firebaseBackend: Backend = {
   async updateOffer(offer) {
     const { doc, setDoc } = await import("firebase/firestore");
     await setDoc(doc(fb()!.db, "transferOffers", offer.id), offer, { merge: true });
+  },
+  async listManagerCups() {
+    const { collection, getDocs, limit, query } = await import("firebase/firestore");
+    const snap = await getDocs(query(collection(fb()!.db, "managerCups"), limit(30)));
+    return snap.docs.map((d) => d.data() as ManagerCup).sort((a, b) => b.createdAt - a.createdAt);
+  },
+  async getManagerCup(id) {
+    const { doc, getDoc } = await import("firebase/firestore");
+    const snap = await getDoc(doc(fb()!.db, "managerCups", id));
+    return snap.exists() ? (snap.data() as ManagerCup) : null;
+  },
+  async createManagerCup(cup) {
+    const { doc, setDoc } = await import("firebase/firestore");
+    await setDoc(doc(fb()!.db, "managerCups", cup.id), JSON.parse(JSON.stringify(cup)));
+  },
+  async joinManagerCup(id, entrant) {
+    const { doc, updateDoc, arrayUnion } = await import("firebase/firestore");
+    await updateDoc(doc(fb()!.db, "managerCups", id), { players: arrayUnion(entrant), playerUids: arrayUnion(entrant.uid) });
+  },
+  async patchManagerCup(id, patch) {
+    const { doc, updateDoc } = await import("firebase/firestore");
+    await updateDoc(doc(fb()!.db, "managerCups", id), JSON.parse(JSON.stringify(patch)));
   },
   async sendChallenge(c) {
     const { doc, setDoc } = await import("firebase/firestore");
