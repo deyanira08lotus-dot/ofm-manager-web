@@ -11,6 +11,7 @@ import { PlayerAvatar } from "@/components/PlayerAvatar";
 import { PlayerStatsModal } from "@/components/PlayerStatsModal";
 import { GROUP_COLORS, POSITION_MAP } from "@/game/data/traits";
 import { navigate } from "@/lib/router";
+import { gameNow } from "@/game/time";
 import type { Player } from "@/types";
 
 type SortKey = "overall" | "potential" | "age" | "value" | "wage" | "form" | "morale" | "name";
@@ -58,6 +59,10 @@ export default function SquadPage() {
 
   const hurt = players.filter((p) => p.injury && p.injury.daysOut > 0).sort((a, b) => b.injury!.daysOut - a.injury!.daysOut);
   const tired = players.filter((p) => !(p.injury && p.injury.daysOut > 0) && p.fitness < 60);
+  const expiring = players
+    .map((p) => ({ p, days: Math.floor((Date.parse(p.contract.expires) - gameNow().getTime()) / 86400000) }))
+    .filter((x) => x.days <= 150)
+    .sort((a, b) => a.days - b.days);
   const recov = (days: number) => {
     const h = (days / 3) * 24; // 3 días de juego = 1 día real
     return h >= 24 ? `≈ ${Math.round(h / 24 * 10) / 10} días reales` : `≈ ${Math.max(1, Math.round(h))} h reales`;
@@ -82,6 +87,22 @@ export default function SquadPage() {
                 😮‍💨 Cansados (&lt;60% de energía): {tired.slice(0, 6).map((p) => `${p.name.split(" ").slice(-1)[0]} ${Math.round(p.fitness)}%`).join(" · ")}
               </p>
             )}
+          </div>
+        </Card>
+      )}
+      {expiring.length > 0 && (
+        <Card title={`📝 Contratos por vencer · ${expiring.length}`} subtitle="Si no renuevas, se van gratis al terminar el contrato">
+          <div className="space-y-1.5">
+            {expiring.slice(0, 8).map(({ p, days }) => (
+              <div key={p.id} className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2 ${days <= 45 ? "border-rose-500/30 bg-rose-500/8" : "border-amber-500/30 bg-amber-500/8"}`}>
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-semibold">{p.name} <span className="text-white/40">· {Math.round(p.overall)}</span></p>
+                  <p className="text-[11px] text-white/50">{days <= 0 ? "¡Contrato vencido!" : `Quedan ${days} días de juego (≈ ${Math.max(1, Math.round(days / 3))} días reales)`}</p>
+                </div>
+                <button onClick={() => { try { sessionStorage.setItem("gp_renew", p.id); } catch { /* sin storage */ } navigate("/mercado"); }}
+                        className="shrink-0 rounded-lg bg-turf-500 px-3 py-1.5 text-xs font-bold text-[#fff]">Renovar</button>
+              </div>
+            ))}
           </div>
         </Card>
       )}

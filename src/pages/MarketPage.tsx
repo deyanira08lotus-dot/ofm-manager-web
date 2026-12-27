@@ -2,7 +2,7 @@
  * src/pages/MarketPage.tsx — Mercado de fichajes (FASE 4).
  * Escaparate con búsqueda avanzada, negociación, ventas, cesiones y renovaciones.
  */
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   ArrowRightLeft, Check, Filter, Handshake, Inbox, Loader2, Search, SlidersHorizontal, Tag, TrendingUp, X,
 } from "lucide-react";
@@ -57,6 +57,13 @@ export default function MarketPage() {
   const [sellTarget, setSellTarget] = useState<string | null>(null);
   const [sellPrice, setSellPrice] = useState(0);
   const [renewTarget, setRenewTarget] = useState<string | null>(null);
+
+  useEffect(() => {
+    try {
+      const id = sessionStorage.getItem("gp_renew");
+      if (id) { sessionStorage.removeItem("gp_renew"); if (players.some((p) => p.id === id)) setRenewTarget(id); }
+    } catch { /* sin storage */ }
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const listings = useMemo(() => (market ? filterListings(market.listings, f) : []), [market, f]);
   const wageUsed = useMemo(() => players.reduce((s, p) => s + p.contract.wage, 0), [players]);
@@ -363,6 +370,7 @@ export default function MarketPage() {
                     <div className="min-w-0 flex-1">
                       <p className="font-semibold">{o.playerName}</p>
                       <p className="text-xs text-white/45">
+                        {o.unsolicited && <span className="mr-1 rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-bold text-amber-600">🔔 Interés sorpresa</span>}
                         {o.kind === "transfer" ? "Oferta de traspaso" : `Cesión (asumen el ${o.wageShare}% de la ficha)`} · {o.buyerName}
                       </p>
                       <p className="text-[11px] text-white/35">Expira el {formatGameDate(o.expiresAt)}</p>

@@ -98,6 +98,7 @@ import { uid } from "@/game/rng";
 import { gameNow } from "@/game/time";
 import type { Fixture } from "@/game/league";
 import { applyAbsentPlan } from "@/game/absent";
+import { claimWelcomeStep } from "@/game/welcome";
 import { positionsBefore, roundResults, roundScorers } from "@/game/roundReport";
 import { coachNameOf, coachQuote } from "@/game/rivals";
 import { addUnseenReplay } from "@/lib/replays";
@@ -127,6 +128,8 @@ interface GameState {
   refresh(): Promise<void>;
   saveTactics(t: Tactics): Promise<void>;
   saveAbsentPlan(plan: AbsentPlan): Promise<void>;
+  claimWelcome(id: string): Promise<{ error: string | null; reward: number }>;
+  dismissWelcome(): Promise<void>;
   saveTraining(t: Club["training"]): Promise<void>;
   startPreseason(kind: PreseasonKind): Promise<string | null>;
   setPlayerTraining(playerId: string, focus: string | null, role: string): Promise<void>;
@@ -1131,6 +1134,20 @@ export function GameProvider({ children }: { children: ReactNode }) {
         if (!club) return;
         setClub({ ...club, tactics: t });
         await backend.saveTactics(club.id, t);
+      },
+      async claimWelcome(id) {
+        if (!club) return { error: "Sin club", reward: 0 };
+        const res = claimWelcomeStep(club, id);
+        if (res.error) return { error: res.error, reward: 0 };
+        setClub(res.club);
+        await backend.saveClub(res.club).catch(() => {});
+        return { error: null, reward: res.reward };
+      },
+      async dismissWelcome() {
+        if (!club) return;
+        const next = { ...club, welcome: { claimed: club.welcome?.claimed ?? [], dismissed: true } };
+        setClub(next);
+        await backend.saveClub(next).catch(() => {});
       },
       async saveAbsentPlan(plan) {
         if (!club) return;

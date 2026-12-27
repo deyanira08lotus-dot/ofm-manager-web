@@ -8,7 +8,7 @@
  */
 import { initializeApp, type FirebaseApp } from "firebase/app";
 import { getAuth, type Auth } from "firebase/auth";
-import { initializeFirestore, type Firestore } from "firebase/firestore";
+import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, type Firestore } from "firebase/firestore";
 import { getFunctions, type Functions } from "firebase/functions";
 import { getStorage, type FirebaseStorage } from "firebase/storage";
 
@@ -41,7 +41,15 @@ export function fb() {
   if (!_app) {
     _app = initializeApp(firebaseConfig);
     _auth = getAuth(_app);
-    _db = initializeFirestore(_app, { ignoreUndefinedProperties: true });
+    try {
+      // Caché en el dispositivo: la app abre sin señal y los cambios hechos sin conexión se envían al volver
+      _db = initializeFirestore(_app, {
+        ignoreUndefinedProperties: true,
+        localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }),
+      });
+    } catch {
+      _db = initializeFirestore(_app, { ignoreUndefinedProperties: true });
+    }
     _storage = getStorage(_app);
     _functions = getFunctions(_app, functionsRegion);
   }

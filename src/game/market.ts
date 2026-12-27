@@ -61,6 +61,8 @@ export interface IncomingOffer {
   buyerName: string;
   amount: number;
   kind: "transfer" | "loan";
+  /** Oferta no pedida: un club se interesó por un jugador que no estaba en venta */
+  unsolicited?: boolean;
   /** Porcentaje del salario que asume el club que recibe la cesión */
   wageShare?: number;
   expiresAt: string;
@@ -631,6 +633,30 @@ export function generateIncomingOffers(market: MarketState, players: Player[]): 
       wageShare: rng.int(40, 90),
       expiresAt: addDays(now, 3).toISOString(),
     });
+  }
+
+  // Interés sorpresa: los clubes también ofertan por tus mejores jóvenes aunque no estén en venta
+  if (!offers.some((o) => o.unsolicited) && players.length > 14) {
+    const ranked = [...players].sort((a, b) => b.overall - a.overall);
+    const stars = ranked.slice(0, Math.ceil(players.length * 0.35)).filter((p) =>
+      !market.listedForSale[p.id] && !market.listedForLoan.includes(p.id) && !offers.some((o) => o.playerId === p.id));
+    if (stars.length && rng.chance(0.16)) {
+      // Se interesan más por jóvenes con potencial
+      const weighted = stars.flatMap((p) => (p.age <= 24 ? [p, p, p] : p.age <= 28 ? [p, p] : [p]));
+      const p = rng.pick(weighted);
+      if (p) {
+        offers.push({
+          id: uid("off"),
+          playerId: p.id,
+          playerName: p.name,
+          buyerName: `${rng.pick(CLUB_A)} ${rng.pick(CLUB_B)}`,
+          amount: Math.round((p.value * rng.float(1.1, 1.5)) / 5000) * 5000,
+          kind: "transfer",
+          unsolicited: true,
+          expiresAt: addDays(now, 4).toISOString(),
+        });
+      }
+    }
   }
 
   return offers.length === market.incomingOffers.length ? market : { ...market, incomingOffers: offers, updatedAt: Date.now() };

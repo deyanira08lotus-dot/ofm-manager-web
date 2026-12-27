@@ -227,7 +227,7 @@ export function Layout({ children }: { children: ReactNode }) {
             <div className="min-w-0 flex-1">
               <p className="truncate text-sm font-semibold sm:text-base">{club?.name ?? "Fútbol Manager Online"}</p>
               <p className="truncate text-[11px] text-white/40">
-                {formatGameDate(now)} · Temporada {seasonIdOf(now)} · v16
+                {formatGameDate(now)} · Temporada {seasonIdOf(now)} · v17
               </p>
             </div>
             {club && (
@@ -265,7 +265,7 @@ export function Layout({ children }: { children: ReactNode }) {
         {/* Avisos globales (FASE 10) */}
         {!pwa.online && (
           <div className="flex items-center justify-center gap-2 bg-amber-500/15 px-4 py-1.5 text-xs font-medium text-amber-700">
-            <WifiOff size={13} /> Sin conexión · los cambios se guardarán al recuperarla
+            <WifiOff size={13} /> Sin conexión · puedes seguir usando el juego; lo que cambies se enviará al volver la señal
           </div>
         )}
         {pwa.updateReady && (

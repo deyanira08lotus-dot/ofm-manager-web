@@ -18,6 +18,7 @@ import { FACILITIES } from "@/game/data/traits";
 import { formatGameDate } from "@/game/time";
 import { navigate } from "@/lib/router";
 import { ensureGoals } from "@/game/goals";
+import { WelcomeMissions } from "@/components/WelcomeMissions";
 
 export default function DashboardPage() {
   const {
@@ -54,6 +55,7 @@ export default function DashboardPage() {
 
   return (
     <div className="space-y-5">
+      <WelcomeMissions />
       {/* Cabecera del club */}
       <div className="relative overflow-hidden rounded-3xl border border-white/8 p-5 sm:p-6"
            style={{ background: `linear-gradient(120deg, ${club.colors.primary}22, ${club.colors.secondary}18 60%, transparent)` }}>

@@ -227,6 +227,8 @@ export interface AbsentPlan {
 
 export interface Club {
   absentPlan?: AbsentPlan;
+  /** Misiones de bienvenida: premios ya cobrados y si se ocultó la tarjeta */
+  welcome?: { claimed: string[]; dismissed?: boolean };
   id: string;
   ownerUid: string;
   managerName: string;
