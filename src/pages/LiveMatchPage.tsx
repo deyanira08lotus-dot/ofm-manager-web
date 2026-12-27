@@ -137,6 +137,15 @@ export default function LiveMatchPage() {
     feedRef.current?.scrollTo({ top: 0, behavior: "smooth" });
   }, [liveMatch?.minute]);
 
+  // El consejo del descanso se guarda para poder releerlo después del entretiempo
+  const [htAdvice, setHtAdvice] = useState<{ id: string; items: ReturnType<typeof halftimeAdvice>; hidden: boolean } | null>(null);
+  useEffect(() => {
+    if (liveMatch && liveMatch.minute === 45 && htAdvice?.id !== liveMatch.id) {
+      setHtAdvice({ id: liveMatch.id, items: halftimeAdvice(liveMatch), hidden: false });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [liveMatch?.id, liveMatch?.minute]);
+
   const advice = useMemo(() => (liveMatch ? dugoutAdvice(liveMatch) : []), [liveMatch]);
   const comments = useMemo(() => (liveMatch ? recentComments(liveMatch, 4) : []), [liveMatch]);
   function toggleSound() {
@@ -374,6 +383,24 @@ export default function LiveMatchPage() {
           </Card>
         );
       })()}
+
+      {liveMatch.minute !== 45 && htAdvice && htAdvice.id === liveMatch.id && !htAdvice.hidden && (
+        <Card
+          title={<span className="flex items-center gap-2"><Megaphone size={15} /> Consejo del descanso</span>}
+          subtitle="Se queda aquí hasta que lo cierres"
+          action={<Button size="sm" variant="ghost" onClick={() => setHtAdvice({ ...htAdvice, hidden: true })}>Cerrar</Button>}
+        >
+          <div className="space-y-1.5">
+            {htAdvice.items.map((a, i) => (
+              <p key={i} className={`rounded-lg px-3 py-2 text-xs ${
+                a.tone === "bad" ? "bg-rose-500/10 text-rose-300" :
+                a.tone === "warn" ? "bg-amber-500/10 text-amber-300" : "bg-emerald-500/10 text-emerald-300"}`}>
+                {a.text}
+              </p>
+            ))}
+          </div>
+        </Card>
+      )}
 
       <MatchPitch
         state={liveMatch} speed={speed} replayKey={replayKey}
