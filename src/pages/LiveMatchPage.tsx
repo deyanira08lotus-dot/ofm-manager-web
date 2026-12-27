@@ -44,11 +44,15 @@ export default function LiveMatchPage() {
   const [busy, setBusy] = useState(false);
   const lastChatAt = useRef(0);
   const [clock, setClock] = useState(() => Date.now());
-  const realtime = !!liveMatch?.humanSides; // partido con otro manager: el reloj corre solo
+  const realtime = !!liveMatch; // todos los partidos en vivo corren en tiempo real, sin pausas
   const pauseAuto = () => { if (!realtime) setAuto(false); };
-  const isHost = realtime && liveMatch?.viewSide === liveMatch?.userSide;
-  const breakLeft = realtime && liveMatch?.minute === 45 && pvpBreakUntil > clock
-    ? Math.ceil((pvpBreakUntil - clock) / 1000) : 0;
+  const isGuestSide = !!liveMatch && liveMatch.viewSide !== undefined && liveMatch.viewSide !== liveMatch.userSide;
+  const isHost = realtime && !isGuestSide;
+  const soloBreak = useRef<{ id: string; until: number } | null>(null);
+  const [soloBreakUntil, setSoloBreakUntil] = useState(0);
+  const breakUntil = liveMatch?.humanSides ? pvpBreakUntil : soloBreakUntil;
+  const breakLeft = realtime && liveMatch?.minute === 45 && breakUntil > clock
+    ? Math.ceil((breakUntil - clock) / 1000) : 0;
   const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null);
   const [subOut, setSubOut] = useState<string | null>(null);
   const timer = useRef<number | null>(null);
@@ -82,17 +86,25 @@ export default function LiveMatchPage() {
 
   // Reloj para la cuenta regresiva del descanso
   useEffect(() => {
-    if (!realtime || pvpBreakUntil <= 0) return;
+    if (!realtime || breakUntil <= 0) return;
     setClock(Date.now());
     const t = window.setInterval(() => setClock(Date.now()), 500);
     return () => window.clearInterval(t);
-  }, [realtime, pvpBreakUntil]);
+  }, [realtime, breakUntil]);
 
   useEffect(() => {
     if (!auto || !liveMatch || liveMatch.finished) return;
     if (realtime) {
       // Descanso de 30 s en el entretiempo; el resto del partido no se detiene
-      const wait = liveMatch.minute === 45 ? Math.max(0, pvpBreakUntil - Date.now()) : 0;
+      let until = liveMatch.humanSides ? pvpBreakUntil : 0;
+      if (!liveMatch.humanSides && liveMatch.minute === 45) {
+        if (soloBreak.current?.id !== liveMatch.id) {
+          soloBreak.current = { id: liveMatch.id, until: Date.now() + 30000 };
+          setSoloBreakUntil(soloBreak.current.until);
+        }
+        until = soloBreak.current.until;
+      }
+      const wait = liveMatch.minute === 45 ? Math.max(0, until - Date.now()) : 0;
       const hadEv = liveMatch.events.length > lastEventCount.current;
       lastEventCount.current = liveMatch.events.length;
       const d = SPEED_DELAYS.normal;
@@ -317,7 +329,7 @@ export default function LiveMatchPage() {
           </button>
           {!liveMatch.finished && realtime ? (
             <p className="px-2 text-center text-xs text-white/50">
-              Partido en tiempo real contra otro manager: el reloj no se detiene. Podés hacer cambios e instrucciones cuando quieras. Solo hay un descanso de 30 segundos en el entretiempo.
+              Partido en tiempo real{liveMatch.humanSides ? " contra otro manager" : ""}: el reloj no se detiene. Podés hacer cambios e instrucciones cuando quieras. Solo hay un descanso de 30 segundos en el entretiempo.
             </p>
           ) : !liveMatch.finished ? (
             <>
@@ -627,7 +639,7 @@ export default function LiveMatchPage() {
             <Card>
               <div className="flex flex-wrap items-center gap-3">
                 <p className="min-w-0 flex-1 text-xs text-white/45">
-                  {realtime ? "Si abandonás, el rival se queda sin partido: usalo solo si no podés seguir." : "¿Prefieres no dirigir? Puedes saltar al final y confirmar el resultado."}
+                  {liveMatch.humanSides ? "Si abandonás, el rival se queda sin partido: usalo solo si no podés seguir." : "Si abandonás, el partido no se juega ni cuenta."}
                 </p>
                 <Button variant="ghost" size="sm" onClick={() => { abandonLiveMatch(); navigate("/liga"); }}>
                   Abandonar
