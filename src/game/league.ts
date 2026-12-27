@@ -485,6 +485,13 @@ export function applyMatchToLeague(league: LeagueState, match: MatchResult, opts
   if (!countStats) return;
   for (const [pid, s] of Object.entries(match.statUpdates)) {
     const cur = league.playerStats[pid] ?? { apps: 0, goals: 0, assists: 0, minutes: 0, yellow: 0, red: 0, cleanSheets: 0, ratingSum: 0 };
+    // Acumulación de amarillas: cada 5 en la temporada = 1 partido de sanción
+    if (s.yellow > 0 && Math.floor((cur.yellow + s.yellow) / 5) > Math.floor(cur.yellow / 5)) {
+      const c = league.conditions[pid] ?? { form: 55, morale: 60, fitness: 90 };
+      if ((c.injuryDays ?? 0) < 5) {
+        league.conditions[pid] = { ...c, injuryDays: 5, injuryName: "Sanción (acumulación de amarillas)" };
+      }
+    }
     league.playerStats[pid] = {
       apps: cur.apps + s.apps,
       goals: cur.goals + s.goals,

@@ -88,6 +88,9 @@ export interface LiveMatchState {
   /** Minutos de posesión acumulados y posesión inicial del local */
   hold?: Record<Side, number>;
   possBase?: number;
+  /** Partido de copa: competición y eliminatoria */
+  cupKind?: string;
+  cupTieId?: string;
   /** Amistoso contra un manager real: id del desafío */
   challengeId?: string;
   /** Partido con dos managers humanos: lado desde el que mira este cliente (la simulación usa siempre userSide) */

@@ -58,7 +58,7 @@ import {
 } from "@/game/season";
 import { verifyState, type IntegrityReport } from "@/game/integrity";
 import {
-  applyCupOutcome, createCompetitions, playCupRound, refreshCompetitions,
+  applyCupOutcome, commitCupLiveResult, createCompetitions, cupPlayable, cupTeam, playCupRound, refreshCompetitions, roundName, userTie,
   type CompetitionsState, type CupKind,
 } from "@/game/cups";
 import { squadStrength } from "@/game/players";
@@ -196,6 +196,7 @@ interface GameState {
   /* FASE 16 */
   liveMatch: LiveMatchState | null;
   startLiveMatch(): Promise<string | null>;
+  startLiveCup(kind: CupKind): Promise<string | null>;
   startLiveFriendly(opts?: { rivalId?: string; userHome?: boolean; scheduledId?: string }): Promise<string | null>;
   scheduleFriendly(date: string, rivalId: string, userHome: boolean): Promise<string | null>;
   cancelScheduledFriendly(id: string): Promise<void>;
@@ -217,6 +218,8 @@ interface GameState {
   pvpChat: LiveChatMsg[];
   /** Fin (ms) del descanso del entretiempo en un partido entre dos managers; 0 = sin descanso */
   pvpBreakUntil: number;
+  soloBreakUntil: number;
+  pvpStale: boolean;
   pvpSide: "home" | "away" | null;
   sendPvpChat(text: string): string | null;
   loadTopRatings(): Promise<FriendlyRating[]>;
@@ -298,6 +301,11 @@ export function GameProvider({ children }: { children: ReactNode }) {
   const [myRating, setMyRating] = useState<FriendlyRating | null>(null);
   const [pvpChat, setPvpChat] = useState<LiveChatMsg[]>([]);
   const [pvpBreakUntil, setPvpBreakUntil] = useState(0);
+  const [soloBreakUntil, setSoloBreakUntil] = useState(0);
+  const [pvpStale, setPvpStale] = useState(false);
+  const soloBreakRef = useRef<{ id: string; until: number } | null>(null);
+  const liveEventCount = useRef<{ id: string; n: number } | null>(null);
+  const apiRef = useRef<GameState | null>(null);
   const [challengesOut, setChallengesOut] = useState<FriendlyChallenge[]>([]);
   const [pvpWaiting, setPvpWaiting] = useState<{ challengeId: string; rivalName: string } | null>(null);
   const [pvpId, setPvpId] = useState<string | null>(null);
@@ -685,7 +693,11 @@ export function GameProvider({ children }: { children: ReactNode }) {
 
   // Sincronización del partido en vivo entre dos managers
   useEffect(() => {
-    if (!pvpId) { chatLen.current = 0; setPvpChat([]); setPvpBreakUntil(0); return; }
+    if (!pvpId) { chatLen.current = 0; setPvpChat([]); setPvpBreakUntil(0); setPvpStale(false); try { localStorage.removeItem("fm.pvpRef"); } catch { /* sin storage */ } return; }
+    try {
+      const r0 = pvp.current;
+      if (r0) localStorage.setItem("fm.pvpRef", JSON.stringify({ id: r0.id, role: r0.role, mySide: r0.mySide, challengeId: r0.challengeId, breakDone: !!r0.breakDone }));
+    } catch { /* sin storage */ }
     let busy = false;
     const tick = async () => {
       const p = pvp.current;
@@ -694,6 +706,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       try {
         const sess = await backend.getLiveSession(p.id).catch(() => null);
         if (!sess) return;
+        if (p.role === "guest") setPvpStale(sess.status !== "finished" && Date.now() - (sess.updatedAt ?? Date.now()) > 60000);
         if ((sess.chat?.length ?? 0) !== chatLen.current) { chatLen.current = sess.chat?.length ?? 0; setPvpChat(sess.chat ?? []); }
         if (p.role === "guest") setPvpBreakUntil((prev) => ((sess.breakUntil ?? 0) !== prev ? (sess.breakUntil ?? 0) : prev));
         let changed = false;
@@ -734,6 +747,60 @@ export function GameProvider({ children }: { children: ReactNode }) {
     }),
     [club, players, league, market, academy, draft, staffMarket, national, competitions, offersIn, challengesIn, challengesOut, openSessions, news, notifPrefs]
   );
+
+  // Reconexión: al abrir la app se retoma el partido en vivo que quedó a medias
+  useEffect(() => {
+    if (!user || !club || liveMatch || pvp.current) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const rawPvp = localStorage.getItem("fm.pvpRef");
+        if (rawPvp) {
+          const ref = JSON.parse(rawPvp) as { id: string; role: "host" | "guest"; mySide: "home" | "away"; challengeId?: string; breakDone?: boolean };
+          const sess = await backend.getLiveSession(ref.id).catch(() => null);
+          if (cancelled) return;
+          if (!sess || sess.status === "finished" || !sess.guestTeam) {
+            localStorage.removeItem("fm.pvpRef");
+          } else {
+            const fresh = pvpFresh(sess, ref.mySide);
+            if (ref.challengeId) fresh.challengeId = ref.challengeId;
+            const actions = [...(sess.actions ?? [])];
+            pvp.current = { id: ref.id, role: ref.role, mySide: ref.mySide, fresh, actions, minute: sess.minute, seq: 0, challengeId: ref.challengeId, breakDone: ref.breakDone || sess.minute >= 45 };
+            setLiveMatch(replayLive(fresh, actions, sess.minute));
+            setPvpId(ref.id);
+            return;
+          }
+        }
+        const rawSolo = localStorage.getItem(`fm.liveSolo:${user.uid}`);
+        if (rawSolo && !cancelled) {
+          const st = JSON.parse(rawSolo) as LiveMatchState;
+          if (st && !st.finished && st.id) setLiveMatch(st);
+        }
+      } catch { /* sin storage o datos dañados */ }
+    })();
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.uid, club?.id]);
+
+  // Guarda el partido en solitario para poder retomarlo
+  useEffect(() => {
+    if (!user) return;
+    const key = `fm.liveSolo:${user.uid}`;
+    try {
+      if (liveMatch && !liveMatch.humanSides && !liveMatch.finished) localStorage.setItem(key, JSON.stringify(liveMatch));
+      else if (!liveMatch || liveMatch.finished) localStorage.removeItem(key);
+    } catch { /* sin storage */ }
+  }, [liveMatch, user]);
+
+  /** Aplica a la liga personal la condición (forma, lesiones, sanciones) y estadísticas de un partido oficial */
+  function applyMatchEffectsToLeague(match: MatchResult, countStats: boolean) {
+    if (!league) return;
+    const next: LeagueState = JSON.parse(JSON.stringify(league));
+    applyMatchToLeague(next, match, { countStats });
+    next.updatedAt = Date.now();
+    setLeague(next);
+    backend.saveLeague(next).catch((e) => console.warn("saveLeague (efectos del partido)", e));
+  }
 
   const value = useMemo<GameState>(
     () => ({
@@ -1328,6 +1395,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
           setClub(updatedClub);
           setLastMatch(res.match);
           setMatches((prev) => [res.match!, ...prev].slice(0, 30));
+          applyMatchEffectsToLeague(res.match, true);
           await Promise.all([
             backend.saveCompetitions(nextComp),
             backend.saveClub(updatedClub),
@@ -1368,6 +1436,8 @@ export function GameProvider({ children }: { children: ReactNode }) {
       myRating,
       pvpChat,
       pvpBreakUntil,
+      soloBreakUntil,
+      pvpStale,
       pvpSide: pvp.current?.mySide ?? null,
       sendPvpChat(text) {
         const p = pvp.current;
@@ -1429,6 +1499,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
           setWorld(res.league);
           setLastMatch(res.match);
           setMatches((prev) => [res.match!, ...prev].slice(0, 30));
+          applyMatchEffectsToLeague(res.match, true);
           await Promise.all([
             backend.saveWorldLeague(res.league),
             backend.saveMatch(club.id, res.match).catch(() => {}),
@@ -1598,6 +1669,37 @@ export function GameProvider({ children }: { children: ReactNode }) {
 
       /* ------------------------ FASE 16 ------------------------- */
       liveMatch,
+
+      async startLiveCup(kind) {
+        if (!club || !competitions) return "Sin datos";
+        const cup = competitions[kind];
+        if (!cup) return "Competición no disponible.";
+        if (!cupPlayable(cup, club.id)) return "Todavía no es la fecha del partido.";
+        const tie = userTie(cup, club.id);
+        if (!tie) return "No tienes eliminatoria pendiente.";
+        const isHome = tie.homeId === club.id;
+        const rival = cupTeam(cup, isHome ? tie.awayId : tie.homeId);
+        if (!rival) return "Rival no encontrado.";
+        const userTeam = buildUserTeam(club, players, coachLevel);
+        const aiTeam = buildAiTeam(rival, rival.country, `${cup.kind}:${tie.id}:${cup.seasonId}`);
+        const lm = createLiveMatch({
+          id: `mc_${tie.id}_${uid("x").slice(-5)}`,
+          seed: `${cup.kind}:${cup.seasonId}:${tie.id}`,
+          date: tie.date,
+          competition: `${cup.name} · ${roundName(cup.round, cup.totalRounds)}`,
+          round: cup.round,
+          leagueId: null,
+          fixtureId: null,
+          home: isHome ? userTeam : aiTeam,
+          away: isHome ? aiTeam : userTeam,
+          neutral: cup.kind === "supercopa" || cup.round === cup.totalRounds,
+          shootoutOnDraw: true,
+        });
+        lm.cupKind = kind;
+        lm.cupTieId = tie.id;
+        setLiveMatch(lm);
+        return null;
+      },
 
       async startLiveMatch() {
         if (!club || !world) return "Sin datos";
@@ -1945,6 +2047,51 @@ export function GameProvider({ children }: { children: ReactNode }) {
           return match;
         }
 
+        /* Partido de copa dirigido en directo: prórroga y penales incluidos */
+        if (finished.cupKind && finished.cupTieId && competitions) {
+          const cup = competitions[finished.cupKind as CupKind];
+          const myTeam = finished.teams[match.userSide ?? "home"];
+          const userAvg = myTeam.starters.reduce((sum, p) => sum + p.overall, 0) / Math.max(1, myTeam.starters.length);
+          const res = cup ? commitCupLiveResult({ cup, club, tieId: finished.cupTieId, match, userAvg }) : null;
+          setLiveMatch(null);
+          if (res && !res.error && res.match) {
+            const kind = finished.cupKind as CupKind;
+            const nextComp: CompetitionsState = { ...competitions, [kind]: res.cup, updatedAt: Date.now() };
+            const updatedClub = applyCupOutcome(club, res.cup, res.prize, res.champion);
+            setCompetitions(nextComp);
+            setClub(updatedClub);
+            setLastMatch(match);
+            setMatches((prev) => [match, ...prev].slice(0, 30));
+            applyMatchEffectsToLeague(match, true);
+            backend.saveCompetitions(nextComp).catch(() => {});
+            backend.saveClub(updatedClub).catch(() => {});
+            backend.saveMatch(club.id, match).catch(() => {});
+            const us = match.userSide === "home" ? match.home : match.away;
+            const them = match.userSide === "home" ? match.away : match.home;
+            const pens = match.penalties
+              ? ` (penales ${match.userSide === "home" ? match.penalties.home : match.penalties.away}-${match.userSide === "home" ? match.penalties.away : match.penalties.home})`
+              : "";
+            const item: NewsItem = {
+              id: uid("news"), clubId: club.id, date: match.date, category: "partido",
+              title: res.champion
+                ? `🏆 ¡CAMPEONES de la ${res.cup.name}!`
+                : res.advanced
+                ? `Pase de ronda en ${res.cup.name} (${us.goals}-${them.goals}${pens})`
+                : `Eliminados de ${res.cup.name} (${us.goals}-${them.goals}${pens})`,
+              body: (res.champion
+                ? `El club conquista la ${res.cup.name} tras ganar la final al ${them.name}. Premio total: ${Math.round(res.cup.prizeEarned).toLocaleString("es-ES")} €.`
+                : res.advanced
+                ? `Victoria ante el ${them.name}. Premio: ${Math.round(res.prize).toLocaleString("es-ES")} €. Siguiente ronda ya sorteada.`
+                : `Adiós al torneo frente al ${them.name}. Toca centrarse en la liga.`) + absencesText(match, rawPlayers),
+              read: false,
+              important: res.champion || res.advanced,
+            };
+            setNews((prev) => [item, ...prev]);
+            backend.addNews(club.id, item).catch(() => {});
+          }
+          return match;
+        }
+
         const nextWorld = world && finished.fixtureId
           ? commitWorldLiveResult({ league: world, fixtureId: finished.fixtureId, match })
           : world;
@@ -1957,6 +2104,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
         setMatches((prev) => [match, ...prev].slice(0, 30));
         setLiveMatch(null);
         backend.saveMatch(club.id, match).catch(() => {});
+        if (finished.fixtureId) applyMatchEffectsToLeague(match, true);
 
         const us = match.userSide === "home" ? match.home : match.away;
         const them = match.userSide === "home" ? match.away : match.home;
@@ -2039,11 +2187,35 @@ export function GameProvider({ children }: { children: ReactNode }) {
     [
       ready, user, profile, club, players, rawPlayers, staff, news, rankings, league, market,
       academy, draft, staffMarket, staffEffects, national, fame, achievements, seasonHistory,
-      integrity, lastSeasonSummary, competitions, world, offersIn, offersOut, challengesIn, challengesOut, myRating, pvpChat, pvpBreakUntil, pvpWaiting, openSessions, managerStats,
+      integrity, lastSeasonSummary, competitions, world, offersIn, offersOut, challengesIn, challengesOut, myRating, pvpChat, pvpBreakUntil, soloBreakUntil, pvpStale, pvpWaiting, openSessions, managerStats,
       notifications, notifPrefs, scouting, dressingRoom, chemistry, concerns, liveMatch,
       matches, lastMatch, loadingClub, simulating, error, coachLevel, loadEverything,
     ]
   );
+
+  apiRef.current = value;
+
+  // Reloj del partido en vivo: vive aquí para que siga corriendo aunque el usuario salga de la pantalla.
+  // Corre en el partido en solitario y en el anfitrión de un duelo (el invitado sigue al anfitrión).
+  useEffect(() => {
+    const lm = liveMatch;
+    if (!lm || lm.finished) return;
+    if (lm.viewSide !== undefined && lm.viewSide !== lm.userSide) return;
+    let until = lm.humanSides ? pvpBreakUntil : 0;
+    if (!lm.humanSides && lm.minute === 45) {
+      if (soloBreakRef.current?.id !== lm.id) {
+        soloBreakRef.current = { id: lm.id, until: Date.now() + 30000 };
+        setSoloBreakUntil(soloBreakRef.current.until);
+      }
+      until = soloBreakRef.current.until;
+    }
+    const wait = lm.minute === 45 ? Math.max(0, until - Date.now()) : 0;
+    const prev = liveEventCount.current;
+    const hadEv = prev && prev.id === lm.id ? lm.events.length > prev.n : false;
+    liveEventCount.current = { id: lm.id, n: lm.events.length };
+    const t = window.setTimeout(() => apiRef.current?.advanceLiveMatch(lm.minute + 1), Math.max(wait, hadEv ? 6000 : 2800));
+    return () => window.clearTimeout(t);
+  }, [liveMatch, pvpBreakUntil]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

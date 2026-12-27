@@ -15,7 +15,7 @@ import { formatGameDate, realTimeUntil } from "@/game/time";
 import { navigate } from "@/lib/router";
 
 export default function CupsPage() {
-  const { club, competitions, playCup, simulating } = useGame();
+  const { club, competitions, playCup, startLiveCup, simulating } = useGame();
   const [kind, setKind] = useState<CupKind>("nacional");
   const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null);
 
@@ -34,6 +34,13 @@ export default function CupsPage() {
     const err = await playCup(kind);
     if (err) setMsg({ text: err, ok: false });
     else navigate("/partido");
+  }
+
+  async function playLive() {
+    setMsg(null);
+    const err = await startLiveCup(kind);
+    if (err) setMsg({ text: err, ok: false });
+    else navigate("/directo");
   }
 
   return (
@@ -120,8 +127,13 @@ export default function CupsPage() {
                   </div>
                   <Button size="lg" onClick={play} disabled={!playable || simulating}>
                     {simulating ? <Loader2 size={16} className="animate-spin" /> : <Play size={16} />}
-                    {playable ? "Disputar eliminatoria" : `Disponible en ${realTimeUntil(tie.date)}`}
+                    {playable ? "Simular" : `Disponible en ${realTimeUntil(tie.date)}`}
                   </Button>
+                  {playable && (
+                    <Button size="lg" onClick={playLive} disabled={simulating}>
+                      <Play size={16} /> Dirigir en directo
+                    </Button>
+                  )}
                 </div>
                 {!playable && (
                   <p className="mt-3 flex items-center gap-1.5 rounded-lg bg-white/4 px-3 py-2 text-xs text-white/45">

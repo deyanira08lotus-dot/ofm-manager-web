@@ -371,16 +371,30 @@ export function playCupRound(params: {
     neutral: cup.kind === "supercopa" || cup.round === cup.totalRounds,
   });
 
+  return settleCupTie({
+    cup, club, tie, match, isHome, rival,
+    userAvg: userTeam.starters.reduce((sum, p) => sum + p.overall, 0) / 11,
+  });
+}
+
+/** Cierra la eliminatoria del usuario con un partido ya jugado: resuelve el cuadro y genera la ronda siguiente */
+function settleCupTie(params: {
+  cup: CupState; club: Club; tie: CupTie; match: MatchResult; isHome: boolean;
+  rival: { rating: number }; userAvg: number;
+}): CupPlayResult {
+  const { cup, club, tie, match, isHome, rival, userAvg } = params;
   const fx = cup.ties.find((t) => t.id === tie.id)!;
   fx.played = true;
   fx.homeGoals = match.home.goals;
   fx.awayGoals = match.away.goals;
 
-  // Empate → penaltis
+  // Empate → penaltis (los del partido en vivo, si los hubo)
   if (match.home.goals === match.away.goals) {
-    const homeRating = isHome ? userTeam.starters.reduce((s, p) => s + p.overall, 0) / 11 : rival.rating;
-    const awayRating = isHome ? rival.rating : userTeam.starters.reduce((s, p) => s + p.overall, 0) / 11;
-    const pens = shootout(tie.id, homeRating, awayRating);
+    const homeRating = isHome ? userAvg : rival.rating;
+    const awayRating = isHome ? rival.rating : userAvg;
+    const pens: [number, number] = match.penalties
+      ? [match.penalties.home, match.penalties.away]
+      : shootout(tie.id, homeRating, awayRating);
     fx.penalties = pens;
     fx.winnerId = pens[0] > pens[1] ? fx.homeId : fx.awayId;
   } else {
@@ -472,6 +486,19 @@ export function playCupRound(params: {
 
   cup.round = Math.min(cup.round, cup.totalRounds);
   return { cup, match, advanced, champion, prize };
+}
+
+/**
+ * Confirma un partido de copa dirigido EN VIVO (con prórroga y penales si hubo empate).
+ */
+export function commitCupLiveResult(params: { cup: CupState; club: Club; tieId: string; match: MatchResult; userAvg: number }): CupPlayResult {
+  const cup: CupState = JSON.parse(JSON.stringify(params.cup));
+  const tie = cup.ties.find((t) => t.id === params.tieId);
+  if (!tie || tie.played) return { cup: params.cup, match: null, advanced: false, champion: false, prize: 0, error: "Esa eliminatoria ya se jugó." };
+  const isHome = tie.homeId === params.club.id;
+  const rival = cupTeam(cup, isHome ? tie.awayId : tie.homeId);
+  if (!rival) return { cup: params.cup, match: null, advanced: false, champion: false, prize: 0, error: "Rival no encontrado." };
+  return settleCupTie({ cup, club: params.club, tie, match: params.match, isHome, rival, userAvg: params.userAvg });
 }
 
 /** Aplica el premio y el trofeo al club */

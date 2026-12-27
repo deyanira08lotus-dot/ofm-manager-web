@@ -27,7 +27,7 @@ const EVENT_ICON: Record<string, string> = {
 export default function LiveMatchPage() {
   const {
     liveMatch, advanceLiveMatch, liveSubstitution, liveTacticChange, finishLiveMatch, abandonLiveMatch,
-    pvpWaiting, cancelPvp, startLiveChallenge, pvpChat, pvpSide, sendPvpChat, pvpBreakUntil,
+    pvpWaiting, cancelPvp, startLiveChallenge, pvpChat, pvpSide, sendPvpChat, pvpBreakUntil, soloBreakUntil, pvpStale,
   } = useGame();
 
   const [auto, setAuto] = useState(false);
@@ -48,8 +48,6 @@ export default function LiveMatchPage() {
   const pauseAuto = () => { if (!realtime) setAuto(false); };
   const isGuestSide = !!liveMatch && liveMatch.viewSide !== undefined && liveMatch.viewSide !== liveMatch.userSide;
   const isHost = realtime && !isGuestSide;
-  const soloBreak = useRef<{ id: string; until: number } | null>(null);
-  const [soloBreakUntil, setSoloBreakUntil] = useState(0);
   const breakUntil = liveMatch?.humanSides ? pvpBreakUntil : soloBreakUntil;
   const breakLeft = realtime && liveMatch?.minute === 45 && breakUntil > clock
     ? Math.ceil((breakUntil - clock) / 1000) : 0;
@@ -91,26 +89,6 @@ export default function LiveMatchPage() {
     const t = window.setInterval(() => setClock(Date.now()), 500);
     return () => window.clearInterval(t);
   }, [realtime, breakUntil]);
-
-  useEffect(() => {
-    if (!auto || !liveMatch || liveMatch.finished) return;
-    // Todos los partidos en vivo corren en tiempo real: solo hay descanso de 30 s en el entretiempo
-    let until = liveMatch.humanSides ? pvpBreakUntil : 0;
-    if (!liveMatch.humanSides && liveMatch.minute === 45) {
-      if (soloBreak.current?.id !== liveMatch.id) {
-        soloBreak.current = { id: liveMatch.id, until: Date.now() + 30000 };
-        setSoloBreakUntil(soloBreak.current.until);
-      }
-      until = soloBreak.current.until;
-    }
-    const wait = liveMatch.minute === 45 ? Math.max(0, until - Date.now()) : 0;
-    const hadEv = liveMatch.events.length > lastEventCount.current;
-    lastEventCount.current = liveMatch.events.length;
-    const d = SPEED_DELAYS.normal;
-    timer.current = window.setTimeout(() => advanceLiveMatch(liveMatch.minute + 1), Math.max(wait, hadEv ? d.event : d.quiet));
-    return () => { if (timer.current) window.clearTimeout(timer.current); };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [auto, liveMatch, advanceLiveMatch, pvpBreakUntil]);
 
   useEffect(() => {
     if (liveMatch?.finished) pauseAuto();
@@ -303,6 +281,11 @@ export default function LiveMatchPage() {
                   className={`flex items-center gap-1 rounded-lg border px-2 py-1.5 text-[11px] font-semibold ${sound ? "border-turf-500/40 bg-turf-500/15 text-turf-300" : "border-white/10 bg-white/4 text-white/50"}`}>
             {sound ? <Volume2 size={13} /> : <VolumeX size={13} />} Hinchada
           </button>
+          {!liveMatch.finished && isGuestSide && pvpStale && (
+            <Button size="sm" variant="outline" onClick={() => { abandonLiveMatch(); navigate("/liga"); }}>
+              El rival parece desconectado · Salir
+            </Button>
+          )}
           {!liveMatch.finished && realtime ? (
             <p className="px-2 text-center text-xs text-white/50">
               Partido en tiempo real{liveMatch.humanSides ? " contra otro manager" : ""}: el reloj no se detiene. Podés hacer cambios e instrucciones cuando quieras. Solo hay un descanso de 30 segundos en el entretiempo.
