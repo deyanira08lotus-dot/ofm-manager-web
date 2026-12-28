@@ -10,6 +10,8 @@ import { LINEUP_MODES, quickLineup, recommendMode, type LineupMode } from "@/gam
 import { rivalStyleOf } from "@/game/rivals";
 import { availability } from "@/lib/status";
 import { assistantTips } from "@/game/assistant";
+import { rivalWatchList, stylePlans } from "@/game/duels";
+import { buildAiTeam } from "@/game/league";
 import { weatherFor } from "@/game/weather";
 import { nextWorldFixture, worldMember } from "@/game/multiplayer";
 import { FORMATIONS, GROUP_COLORS, POSITION_MAP } from "@/game/data/traits";
@@ -196,6 +198,41 @@ export default function LineupPage() {
             </div>
           </Card>
         ) : null;
+      })()}
+
+      {(() => {
+        const fx = world && club ? nextWorldFixture(world, club.id) : null;
+        const rv = fx && club ? worldMember(world!, fx.homeId === club.id ? fx.awayId : fx.homeId) : null;
+        const watch = fx && rv && world ? rivalWatchList(buildAiTeam(rv, rv.country, `${world.id}:${fx.id}`).starters, rv.name) : [];
+        const plans = stylePlans(starters);
+        if (!watch.length && !plans.length) return null;
+        return (
+          <Card title="🔍 Duelos: rival y tu plan" subtitle="Velocidad, regate y altura cuentan en el partido">
+            {watch.length > 0 && (
+              <div className="space-y-1.5">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-white/35">A vigilar del rival</p>
+                {watch.map((t, i) => (
+                  <p key={i} className="flex gap-2 rounded-xl bg-white/5 px-3 py-2 text-xs"><span className="text-base leading-none">{t.icon}</span><span className="text-white/75">{t.text}</span></p>
+                ))}
+              </div>
+            )}
+            {plans.length > 0 && (
+              <div className={`space-y-1.5 ${watch.length ? "mt-3" : ""}`}>
+                <p className="text-[10px] font-bold uppercase tracking-wider text-white/35">Plan según tu plantilla</p>
+                {plans.map((pl, i) => (
+                  <div key={i} className="flex items-center gap-2 rounded-xl bg-white/5 px-3 py-2 text-xs">
+                    <span className="text-base leading-none">{pl.icon}</span>
+                    <span className="min-w-0 flex-1 text-white/75"><b className="text-white">{pl.title}.</b> {pl.why}</span>
+                    {Object.keys(pl.patch).length > 0 && (
+                      <button onClick={() => { set(pl.patch as Partial<Tactics>); setSaved(false); }} className="shrink-0 rounded-lg border border-turf-500/40 bg-turf-500/10 px-2 py-1 font-bold text-turf-300">Aplicar</button>
+                    )}
+                  </div>
+                ))}
+                <p className="text-[10px] text-white/30">Después de aplicar, toca Guardar.</p>
+              </div>
+            )}
+          </Card>
+        );
       })()}
 
       <Card title="Alineación con un toque" subtitle="Arma el once al instante; luego puedes ajustarlo y tocar Guardar">

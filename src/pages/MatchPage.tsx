@@ -2,6 +2,7 @@
  * src/pages/MatchPage.tsx — visor de partido en vivo + informe completo.
  * El resultado ya está calculado por el simulador; aquí se revela minuto a minuto.
  */
+import { DuelMapCard } from "@/components/DuelMap";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, FastForward, Pause, Play, Star, Trophy } from "lucide-react";
 import { Badge, Button, Card, EmptyState } from "@/components/ui";
@@ -285,6 +286,7 @@ export default function MatchPage({ matchId }: { matchId?: string }) {
           )}
           {finished && match.shotMap && match.shotMap.length > 0 && <TacticalReportCard match={match} />}
           {finished && match.shotMap && match.shotMap.length > 0 && <ShotMapCard match={match} />}
+          {finished && <DuelMapCard match={match} />}
           <Card title="Estadísticas del partido">
             <div className="space-y-3">
               <StatRow label="Posesión %" home={match.home.stats.possession} away={match.away.stats.possession} />

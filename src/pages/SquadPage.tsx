@@ -139,6 +139,7 @@ export default function SquadPage() {
             {club && ` · Tope ${money(club.finances.wageBudget)}`}
           </p>
         </div>
+        <button onClick={() => navigate("/comparar")} className="rounded-xl border border-white/10 px-3 py-2 text-sm font-semibold text-white/70 hover:bg-white/5">⚖️ Comparar</button>
       </header>
 
       {/* Filtros */}

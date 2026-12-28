@@ -141,3 +141,88 @@ export function topAerial(players: Player[], n = 3): number {
   const s = players.filter((p) => p.position !== "GK").map(aerialScore).sort((a, b) => b - a).slice(0, n);
   return s.length ? s.reduce((x, y) => x + y, 0) / s.length : 50;
 }
+
+/* ------------------------------------------------------------------ */
+/* Registro de duelos del partido (para el "mapa de duelos")           */
+/* ------------------------------------------------------------------ */
+
+export interface DuelTally {
+  id: string;
+  name: string;
+  side: "home" | "away";
+  /** [ganados, perdidos] */
+  pace: [number, number];
+  dribble: [number, number];
+  aerial: [number, number];
+}
+
+export type DuelTallyMap = Record<string, DuelTally>;
+
+function slot(map: DuelTallyMap, p: Player, side: "home" | "away"): DuelTally {
+  return (map[p.id] ??= { id: p.id, name: p.name, side, pace: [0, 0], dribble: [0, 0], aerial: [0, 0] });
+}
+
+/** Anota un duelo: el atacante gana o pierde, y el defensor lo contrario */
+export function tallyDuel(map: DuelTallyMap, atk: Player, atkSide: "home" | "away", def: Player, r: DuelResult) {
+  const defSide = atkSide === "home" ? "away" : "home";
+  const a = slot(map, atk, atkSide)[r.kind];
+  const d = slot(map, def, defSide)[r.kind];
+  if (r.won) { a[0]++; d[1]++; } else { a[1]++; d[0]++; }
+}
+
+/* ------------------------------------------------------------------ */
+/* Informe del rival y plan según tu plantilla                         */
+/* ------------------------------------------------------------------ */
+
+export interface DuelTip { icon: string; text: string }
+
+/** Jugadores a vigilar del rival: el más rápido, el mejor regateador y el más alto */
+export function rivalWatchList(squad: Player[], rivalName: string): DuelTip[] {
+  const xi = squad.filter((p) => p.position !== "GK");
+  const out: DuelTip[] = [];
+  const fwd = xi.filter((p) => ["ST", "LW", "RW", "AM"].includes(p.position));
+  const fast = [...fwd].sort((a, b) => paceScore(b) - paceScore(a))[0];
+  if (fast && paceScore(fast) >= 74) out.push({ icon: "💨", text: `${fast.name} (${rivalName}) es muy rápido (${Math.round(paceScore(fast))}). Cuidado con los contraataques: mejor línea defensiva baja.` });
+  const dri = [...fwd.concat(xi.filter((p) => p.position === "CM"))].sort((a, b) => dribbleScore(b) - dribbleScore(a))[0];
+  if (dri && dribbleScore(dri) >= 74 && dri.id !== fast?.id) out.push({ icon: "🪄", text: `${dri.name} regatea muy bien (${Math.round(dribbleScore(dri))}). Ponle un defensa fuerte y evita dejarlo uno contra uno.` });
+  const tall = [...xi].sort((a, b) => aerialScore(b) - aerialScore(a))[0];
+  if (tall && aerialScore(tall) >= 72) out.push({ icon: "🗼", text: `${tall.name} mide ${heightLabel(tall)} y domina por alto (${Math.round(aerialScore(tall))}). Cuida los centros y los córners.` });
+  const smallDef = xi.filter((p) => ["CB", "LB", "RB"].includes(p.position));
+  if (smallDef.length && smallDef.reduce((s, p) => s + aerialScore(p), 0) / smallDef.length < 52) out.push({ icon: "🎯", text: `La defensa de ${rivalName} es floja en el aire: busca centros y balones largos con un delantero alto.` });
+  const slow = xi.filter((p) => ["CB", "LB", "RB", "DM"].includes(p.position));
+  if (slow.length && slow.reduce((s, p) => s + paceScore(p), 0) / slow.length < 58) out.push({ icon: "🐢", text: `Su defensa es lenta: los contraataques y los pases al espacio pueden hacerle daño.` });
+  return out.slice(0, 4);
+}
+
+export interface StylePlan {
+  icon: string;
+  title: string;
+  why: string;
+  patch: Partial<Pick<import("@/types").Tactics, "buildUp" | "attackZone" | "defLine" | "passingStyle">>;
+}
+
+/** Plan de juego sugerido según las virtudes de tu once */
+export function stylePlans(starters: Player[]): StylePlan[] {
+  const out: StylePlan[] = [];
+  const mean = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0);
+  const wings = starters.filter((p) => p.position === "LW" || p.position === "RW");
+  const strikers = starters.filter((p) => p.position === "ST");
+  const fwd = starters.filter((p) => ["ST", "LW", "RW", "AM"].includes(p.position));
+  const mids = starters.filter((p) => ["CM", "AM", "DM"].includes(p.position));
+  const defs = starters.filter((p) => ["CB", "LB", "RB", "DM"].includes(p.position));
+  const wingPace = mean(wings.map(paceScore));
+  const tallestST = [...strikers].sort((a, b) => aerialScore(b) - aerialScore(a))[0];
+  const frontPace = mean(fwd.map(paceScore));
+  const midTech = mean(mids.map((p) => p.attributes.passing * 0.4 + p.attributes.firstTouch * 0.3 + p.attributes.vision * 0.3));
+  const defPace = mean(defs.map(paceScore));
+  const defAir = mean(defs.map(aerialScore));
+
+  if (wings.length && wingPace >= 72) out.push({ icon: "↔️", title: "Juega por las bandas", why: `Tus extremos son rápidos (${Math.round(wingPace)}): ganan las carreras por fuera.`, patch: { attackZone: "Bandas" } });
+  if (frontPace >= 74) out.push({ icon: "⚡", title: "Contraataque", why: `Tu ataque es veloz (${Math.round(frontPace)}): castiga las defensas adelantadas.`, patch: { buildUp: "Contraataque" } });
+  if (tallestST && aerialScore(tallestST) >= 72) out.push({ icon: "🗼", title: "Centros al área", why: `${tallestST.name} mide ${heightLabel(tallestST)} y gana por alto (${Math.round(aerialScore(tallestST))}): centros desde las bandas.`, patch: { attackZone: "Bandas", buildUp: "Balón largo" } });
+  if (midTech >= 72) out.push({ icon: "⚽", title: "Posesión del balón", why: `Tus volantes pasan y controlan muy bien (${Math.round(midTech)}).`, patch: { buildUp: "Posesión", passingStyle: "Corto" } });
+  if (defs.length && defPace >= 74) out.push({ icon: "⬆️", title: "Línea defensiva alta", why: `Tus defensas son rápidos (${Math.round(defPace)}): pueden jugar adelantados.`, patch: { defLine: "Alta" } });
+  if (defs.length && defPace < 58) out.push({ icon: "🛡️", title: "Línea defensiva baja", why: `Tu defensa es lenta (${Math.round(defPace)}): no le des campo a la espalda.`, patch: { defLine: "Baja" } });
+  if (defs.length && defAir < 52) out.push({ icon: "⚠️", title: "Ojo con los centros", why: "Tu defensa es floja en el aire: evita regalar córners y faltas cerca del área.", patch: {} });
+  return out.slice(0, 5);
+}

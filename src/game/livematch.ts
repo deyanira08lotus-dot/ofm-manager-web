@@ -24,7 +24,7 @@ import { crowdMoodOf, weatherFor, WEATHER, type WeatherKind } from "./weather";
 import { teamPower, type GoalReplayInfo, type ShotMark } from "./match";
 import { POSITION_MAP } from "./data/traits";
 import { Rng, clamp } from "./rng";
-import { aerialScore, duel, duelQuality, duelText, paceEdge, pickMarker, type DuelKind } from "./duels";
+import { aerialScore, duel, duelQuality, duelText, paceEdge, pickMarker, tallyDuel, type DuelKind, type DuelTallyMap } from "./duels";
 
 /* ------------------------------------------------------------------ */
 /* Tipos                                                               */
@@ -63,6 +63,8 @@ export interface Shootout {
 }
 
 export interface LiveMatchState {
+  /** Duelos ganados y perdidos por jugador (velocidad, regate y juego aéreo) */
+  duelTally?: DuelTallyMap;
   /** Árbitro del partido: estricto (>1) o permisivo (<1) con las tarjetas */
   referee?: { name: string; strict: number };
   id: string;
@@ -624,6 +626,7 @@ function resolveChance(
     const foeState = foeOn.find((s) => s.player.id === marker.id);
     const r = duel(rng, kind, shooter.player, marker, shooter.fatigue, foeState?.fatigue ?? 0);
     quality = Math.max(0.03, Math.min(0.6, quality + duelQuality(r)));
+    tallyDuel((state.duelTally ??= {}), shooter.player, side, marker, r);
     duelEdge = r.won ? Math.min(0.2, Math.abs(r.edge) / 220) : -Math.min(0.18, Math.abs(r.edge) / 260);
     const txt = rng.chance(0.55) ? duelText(r, shooter.player, marker) : null;
     if (txt) push({ minute, type: "info", side: r.won ? side : foe, playerName: r.won ? shooter.player.name : marker.name, text: txt });
@@ -732,6 +735,7 @@ function resolveSetPiece(
     }));
     const mk = pickMarker(rng, onPitchPlayers(state, foe).map((s) => s.player), "aerial");
     const aerialDuel = mk ? duel(rng, "aerial", header.player, mk) : null;
+    if (aerialDuel && mk) tallyDuel((state.duelTally ??= {}), header.player, side, mk, aerialDuel);
     if (aerialDuel && mk) {
       const txt = rng.chance(0.5) ? duelText(aerialDuel, header.player, mk) : null;
       if (txt) push({ minute, type: "info", side: aerialDuel.won ? side : foe, playerName: aerialDuel.won ? header.player.name : mk.name, text: txt });
@@ -1082,6 +1086,7 @@ export function buildResult(state: LiveMatchState): MatchResult {
     duration: state.endMinute ?? 90,
     shotMap: buildShotMap(state),
     goalReplays: buildGoalReplays(state),
+    duels: Object.values(state.duelTally ?? {}),
     formations: { home: state.teams.home.tactics.formation, away: state.teams.away.tactics.formation },
   };
 }

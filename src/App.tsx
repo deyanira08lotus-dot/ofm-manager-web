@@ -42,6 +42,7 @@ import LiveMatchPage from "@/pages/LiveMatchPage";
 import TrophyPage from "@/pages/TrophyPage";
 import PressPage from "@/pages/PressPage";
 import PenaltyPage from "@/pages/PenaltyPage";
+import ComparePage from "@/pages/ComparePage";
 
 const SOON: Record<string, { title: string; phase: string; text: string }> = {
 };
@@ -114,6 +115,7 @@ function Router() {
     case "vitrina": page = <TrophyPage />; break;
     case "prensa": page = <PressPage />; break;
     case "penales": page = <PenaltyPage />; break;
+    case "comparar": page = <ComparePage />; break;
     case "sistema": page = <SystemPage />; break;
     case "copas": page = <CupsPage />; break;
     case "multijugador": page = <LeaguePage />; break;

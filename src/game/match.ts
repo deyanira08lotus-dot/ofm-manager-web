@@ -11,7 +11,7 @@ import type { Player, Tactics } from "@/types";
 import { FORMATIONS, POSITION_MAP } from "./data/traits";
 import { Rng } from "./rng";
 import { chemistryBetween } from "./players";
-import { aerialScore, duel, duelQuality, duelText, dribbleScore, paceScore, pickMarker, stopScore, type DuelKind } from "./duels";
+import { aerialScore, duel, duelQuality, duelText, dribbleScore, paceScore, pickMarker, stopScore, tallyDuel, type DuelKind, type DuelTally, type DuelTallyMap } from "./duels";
 
 /* ------------------------------- Tipos ------------------------------- */
 
@@ -124,6 +124,8 @@ export interface MatchResult {
   shotMap?: ShotMark[];
   /** Minutos jugados en total (90, o 120 con prórroga) */
   duration?: number;
+  /** Duelos individuales ganados y perdidos (velocidad, regate, juego aéreo) */
+  duels?: DuelTally[];
 }
 
 export interface MatchTeamInput {
@@ -324,6 +326,7 @@ export function simulateMatch(input: {
   };
   sides.forEach((s) => onPitch[s].forEach((p) => register(p, s, true, 0)));
 
+  const duelTally: DuelTallyMap = {};
   const fatigue: Record<string, number> = {};
   sides.forEach((s) => onPitch[s].forEach((p) => (fatigue[p.id] = 0)));
 
@@ -371,6 +374,7 @@ export function simulateMatch(input: {
     if (marker) {
       const r = duel(rng, kind, shooter, marker, fatigue[shooter.id] ?? 0, fatigue[marker.id] ?? 0);
       quality = Math.max(0.03, Math.min(0.6, quality + duelQuality(r)));
+      tallyDuel(duelTally, shooter, side, marker, r);
       duelEdge = r.won ? Math.min(0.2, Math.abs(r.edge) / 220) : -Math.min(0.18, Math.abs(r.edge) / 260);
       const txt = rng.chance(0.4) ? duelText(r, shooter, marker) : null;
       if (txt) push({ minute, type: "info", side: r.won ? side : other, playerName: r.won ? shooter.name : marker.name, text: txt });
@@ -605,6 +609,7 @@ export function simulateMatch(input: {
     motm: best ? { name: best.l.name, rating: best.l.rating, side: best.side } : null,
     conditionUpdates,
     statUpdates,
+    duels: Object.values(duelTally),
   };
 }
 
