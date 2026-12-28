@@ -804,7 +804,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
         setWorld(wl);
 
       /* Draft compartido de la Liga Mundial */
-      let dr = await backend.getWorldDraft(wid);
+      let dr = await backend.getWorldDraft(wid).catch(() => null);
       const draftPeriodIdx = draftPeriod();
       if (!dr || dr.periodIndex !== draftPeriodIdx) {
         const members: DraftMemberSlot[] = wl.members.map((m) => ({

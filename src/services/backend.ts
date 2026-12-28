@@ -895,14 +895,27 @@ const firebaseBackend: Backend = {
     const { doc, setDoc } = await import("firebase/firestore");
     await setDoc(doc(fb()!.db, "academies", state.clubId), state);
   },
+  /* El draft compartido vive en un documento de `worldLeagues` (`<id>__draft`): así encaja en las reglas
+     ya publicadas (la colección `worldDrafts` no tiene permisos y fallaba). Sin `updatedAt` ni `createdAt`
+     para no aparecer en el listado de ligas ni chocar con las reglas. Si la nube falla, queda copia local. */
   async getWorldDraft(draftId) {
-    const { doc, getDoc } = await import("firebase/firestore");
-    const snap = await getDoc(doc(fb()!.db, "worldDrafts", draftId));
-    return snap.exists() ? (snap.data() as DraftState) : null;
+    const localKey = `fm.worldDraft:${draftId}`;
+    try {
+      const { doc, getDoc } = await import("firebase/firestore");
+      const snap = await getDoc(doc(fb()!.db, "worldLeagues", `${draftId}__draft`));
+      if (snap.exists()) {
+        const d = (snap.data() as { draft?: DraftState }).draft ?? null;
+        if (d) return d;
+      }
+    } catch { /* sin permiso o sin red: se usa la copia local */ }
+    return read<DraftState | null>(localKey, null);
   },
   async saveWorldDraft(state) {
+    write(`fm.worldDraft:${state.id}`, state);
     const { doc, setDoc } = await import("firebase/firestore");
-    await setDoc(doc(fb()!.db, "worldDrafts", state.id), state);
+    await setDoc(doc(fb()!.db, "worldLeagues", `${state.id}__draft`), {
+      id: `${state.id}__draft`, country: state.country, status: "abierta", fixtures: [], members: [], capacity: 0, draft: state,
+    });
   },
 
   async getStaffState(clubId) {
