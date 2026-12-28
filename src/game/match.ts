@@ -11,6 +11,7 @@ import type { Player, Tactics } from "@/types";
 import { FORMATIONS, POSITION_MAP } from "./data/traits";
 import { Rng } from "./rng";
 import { chemistryBetween } from "./players";
+import { aerialScore, duel, duelQuality, duelText, dribbleScore, paceScore, pickMarker, stopScore, type DuelKind } from "./duels";
 
 /* ------------------------------- Tipos ------------------------------- */
 
@@ -255,8 +256,18 @@ export function teamPower(team: MatchTeamInput, homeBoost: number): TeamPower {
   const def = (avgGroup(s, "DEF") * 0.58 + avgGroup(s, "MED") * 0.24 + (gkP ? effective(gkP) : 45) * 0.18 + m.def) * chemMod * coachMod + homeBoost + cap;
   const aggression = s.reduce((acc, p) => acc + p.attributes.aggression, 0) / Math.max(1, s.length) + team.tactics.pressing * 0.15;
 
+  // Atributos que marcan diferencia: ataque explosivo (velocidad/regate), juego aéreo y defensa física
+  const fwd = s.filter((p) => ["ST", "LW", "RW", "AM"].includes(p.position));
+  const bck = s.filter((p) => ["CB", "LB", "RB", "DM"].includes(p.position));
+  const mean = (xs: number[], dflt: number) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : dflt);
+  const explosive = mean(fwd.map((p) => paceScore(p) * 0.5 + dribbleScore(p) * 0.5), 60);
+  const air = mean(s.filter((p) => p.position !== "GK").map(aerialScore).sort((a, b) => b - a).slice(0, 3), 55);
+  const stop = mean(bck.map((p) => stopScore(p) * 0.6 + paceScore(p) * 0.4), 60);
+  const physAtt = (explosive - 62) * 0.3 + (air - 58) * 0.1;
+  const physDef = (stop - 62) * 0.25 + (air - 58) * 0.12;
+
   return {
-    att, mid, def,
+    att: att + physAtt, mid, def: def + physDef,
     gk: gkP ? effective(gkP) : 45,
     chem,
     aggression,
@@ -344,15 +355,29 @@ export function simulateMatch(input: {
     if (!attackers.length) return;
 
     stats[side].shots++;
-    const quality = Math.max(0.04, Math.min(0.55, 0.09 + rng.next() * 0.22 + (atk.att - dfn.def) / 480));
-    stats[side].xg += quality;
+    let quality = Math.max(0.04, Math.min(0.55, 0.09 + rng.next() * 0.22 + (atk.att - dfn.def) / 480));
 
-    const onTargetP = 0.42 + (atk.att - dfn.def) / 420;
+    // Jugada aérea (centros, balones largos) o duelo de velocidad / regate contra el defensor que marca
+    const aerialPlay = rng.chance(0.28);
     const shooter = pickWeighted(rng, attackers, (p) => {
       const g = groupOf(p);
       const base = g === "DEL" ? 5 : g === "MED" ? 2.1 : 0.55;
-      return base * (0.5 + p.attributes.finishing / 90) * (0.6 + effective(p) / 120);
+      const fin = aerialPlay ? Math.pow(aerialScore(p) / 55, 2.2) * (0.6 + p.attributes.heading / 140) : 0.5 + p.attributes.finishing / 90;
+      return base * fin * (0.6 + effective(p) / 120);
     })!;
+    const kind: DuelKind = aerialPlay ? "aerial" : rng.chance(0.5) ? "pace" : "dribble";
+    const marker = pickMarker(rng, onPitch[other], kind);
+    let duelEdge = 0;
+    if (marker) {
+      const r = duel(rng, kind, shooter, marker, fatigue[shooter.id] ?? 0, fatigue[marker.id] ?? 0);
+      quality = Math.max(0.03, Math.min(0.6, quality + duelQuality(r)));
+      duelEdge = r.won ? Math.min(0.2, Math.abs(r.edge) / 220) : -Math.min(0.18, Math.abs(r.edge) / 260);
+      const txt = rng.chance(0.4) ? duelText(r, shooter, marker) : null;
+      if (txt) push({ minute, type: "info", side: r.won ? side : other, playerName: r.won ? shooter.name : marker.name, text: txt });
+    }
+    stats[side].xg += quality;
+
+    const onTargetP = 0.42 + (atk.att - dfn.def) / 420 + duelEdge;
 
     if (!rng.chance(onTargetP)) {
       if (rng.chance(0.35)) {

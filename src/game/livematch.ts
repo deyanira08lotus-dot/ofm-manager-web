@@ -24,6 +24,7 @@ import { crowdMoodOf, weatherFor, WEATHER, type WeatherKind } from "./weather";
 import { teamPower, type GoalReplayInfo, type ShotMark } from "./match";
 import { POSITION_MAP } from "./data/traits";
 import { Rng, clamp } from "./rng";
+import { aerialScore, duel, duelQuality, duelText, paceEdge, pickMarker, type DuelKind } from "./duels";
 
 /* ------------------------------------------------------------------ */
 /* Tipos                                                               */
@@ -444,9 +445,11 @@ export function advanceLive(state: LiveMatchState, toMinute: number): AdvanceRes
       const momentumBoost = momentumFor / 55;
 
       const tempo = 0.82 + tactics.tempo / 100 * 0.34 + m.tempo / 220;
+      // Velocidad del ataque contra la defensa rival (se nota sobre todo si juegas al contraataque)
+      const physRate = 1 + paceEdge(onPitch.map((s) => s.player), onPitchPlayers(next, foe).map((s) => s.player)) * (tactics.buildUp === "Contraataque" || tactics.buildUp === "Balón largo" ? 0.14 : 0.07);
       const chanceRate =
         Math.max(2, Math.min(15, 4.6 + (power[side].att + m.att - power[foe].def) / 8.5 + (power[side].mid - power[foe].mid) / 22 + momentumBoost)) *
-        tempo * modsBy[side].rate * (holder === side ? 1.12 : 0.88) * wx.rate * (1 + (side === "home" ? mood * 0.06 : mood * -0.03)) / 90;
+        tempo * physRate * modsBy[side].rate * (holder === side ? 1.12 : 0.88) * wx.rate * (1 + (side === "home" ? mood * 0.06 : mood * -0.03)) / 90;
 
       if (rng.chance(chanceRate)) {
         resolveChance(next, side, minute, rng, power, push, routeBy[side], modsBy[side]);
@@ -595,22 +598,39 @@ function resolveChance(
   if (!attackers.length) return;
 
   state.stats[side].shots++;
-  const quality = Math.max(0.04, Math.min(0.55, 0.09 + rng.next() * 0.22 + (power[side].att - power[foe].def) / 480 + mods.quality));
-  state.stats[side].xg = Math.round((state.stats[side].xg + quality) * 100) / 100;
+  let quality = Math.max(0.04, Math.min(0.55, 0.09 + rng.next() * 0.22 + (power[side].att - power[foe].def) / 480 + mods.quality));
 
   // Momento a favor del que ataca
   const delta = side === state.userSide ? 6 : -6;
   state.momentum = clamp(state.momentum + delta, -100, 100);
 
+  // Jugada aérea: centros y balones largos buscan al más alto y mejor cabeceador
+  const aerialPlay = (route === "bandas" || route === "largo" || route === "centro") && rng.chance(route === "bandas" ? 0.5 : route === "largo" ? 0.4 : 0.18);
   const shooter = rng.weighted(
     attackers.map((s) => {
       const g = groupOf(s.player);
       const base = g === "DEL" ? 5 : g === "MED" ? 2.1 : 0.55;
-      return [s, base * (0.5 + s.player.attributes.finishing / 90) * (0.6 + effective(s.player, s.fatigue) / 120)] as const;
+      const fin = aerialPlay ? Math.pow(aerialScore(s.player) / 55, 2.2) * (0.6 + s.player.attributes.heading / 140) : (0.5 + s.player.attributes.finishing / 90);
+      return [s, base * fin * (0.6 + effective(s.player, s.fatigue) / 120)] as const;
     })
   );
 
-  const onTargetP = 0.42 + (power[side].att - power[foe].def) / 420 + mods.onTarget;
+  // Duelo individual: velocidad en contras y balones largos, regate en el juego asociado, salto en jugadas aéreas
+  const kind: DuelKind = aerialPlay ? "aerial" : route === "contra" || route === "largo" ? "pace" : route === "bandas" ? (rng.chance(0.5) ? "pace" : "dribble") : "dribble";
+  const foeOn = onPitchPlayers(state, foe);
+  const marker = pickMarker(rng, foeOn.map((s) => s.player), kind);
+  let duelEdge = 0;
+  if (marker) {
+    const foeState = foeOn.find((s) => s.player.id === marker.id);
+    const r = duel(rng, kind, shooter.player, marker, shooter.fatigue, foeState?.fatigue ?? 0);
+    quality = Math.max(0.03, Math.min(0.6, quality + duelQuality(r)));
+    duelEdge = r.won ? Math.min(0.2, Math.abs(r.edge) / 220) : -Math.min(0.18, Math.abs(r.edge) / 260);
+    const txt = rng.chance(0.55) ? duelText(r, shooter.player, marker) : null;
+    if (txt) push({ minute, type: "info", side: r.won ? side : foe, playerName: r.won ? shooter.player.name : marker.name, text: txt });
+  }
+  state.stats[side].xg = Math.round((state.stats[side].xg + quality) * 100) / 100;
+
+  const onTargetP = 0.42 + (power[side].att - power[foe].def) / 420 + mods.onTarget + duelEdge;
   if (!rng.chance(onTargetP)) {
     if (rng.chance(0.35)) {
       state.stats[side].corners++;
@@ -660,8 +680,9 @@ function resolveChance(
         : route === "posesion"
         ? (an ? `¡GOL de ${sn}! Jugada asociada y asistencia de ${an}.` : `¡GOL de ${sn}! Gran jugada colectiva.`)
         : (an ? `¡GOL de ${sn}! Asistencia de ${an}.` : `¡GOL de ${sn}! Definición perfecta.`);
+    const goalTextFinal = aerialPlay ? (an ? `¡GOL de cabeza de ${sn}! Centro de ${an} y se eleva por encima de todos.` : `¡GOL de cabeza de ${sn}! Gana por alto y manda la pelota a la red.`) : goalText;
     state.plays.push({ minute, side, route, outcome: "goal", shooterId: shooter.player.id, assisterId: assister?.player.id });
-    push({ minute, type: "goal", side, playerName: sn, secondName: an, text: goalText });
+    push({ minute, type: "goal", side, playerName: sn, secondName: an, text: goalTextFinal });
   } else {
     const gk = onPitchPlayers(state, foe).find((s) => s.player.position === "GK");
     state.plays.push({ minute, side, route, outcome: "save", shooterId: shooter.player.id, keeperId: gk?.player.id });
@@ -707,14 +728,20 @@ function resolveSetPiece(
     if (!rng.chance(0.45)) return; // la mayoría de córners los despeja la defensa
     const header = rng.weighted(field.map((s) => {
       const g = groupOf(s.player);
-      return [s, (g === "DEF" ? 2.2 : g === "DEL" ? 2.6 : 0.8) * (0.4 + s.player.attributes.heading / 80)] as const;
+      return [s, (g === "DEF" ? 2.2 : g === "DEL" ? 2.6 : 0.8) * Math.pow(aerialScore(s.player) / 55, 2.4)] as const;
     }));
+    const mk = pickMarker(rng, onPitchPlayers(state, foe).map((s) => s.player), "aerial");
+    const aerialDuel = mk ? duel(rng, "aerial", header.player, mk) : null;
+    if (aerialDuel && mk) {
+      const txt = rng.chance(0.5) ? duelText(aerialDuel, header.player, mk) : null;
+      if (txt) push({ minute, type: "info", side: aerialDuel.won ? side : foe, playerName: aerialDuel.won ? header.player.name : mk.name, text: txt });
+    }
     const takers = field.filter((s) => s.player.id !== header.player.id);
     const chosenC = takers.find((s) => s.player.id === state.teams[side].tactics.cornerTakerId);
     const taker = chosenC ?? (takers.length ? rng.weighted(takers.map((s) => [s, 0.4 + (s.player.attributes.setPieces + s.player.attributes.crossing) / 120] as const)) : null);
     state.stats[side].shots++;
     const takerQ = taker ? (taker.player.attributes.setPieces + taker.player.attributes.crossing) / 2 : 60;
-    const q = clamp(0.1 + (power[side].att - power[foe].def) / 700 + (header.player.attributes.heading - 65) / 600 + (takerQ - 60) / 900, 0.04, 0.3);
+    const q = clamp(0.1 + (power[side].att - power[foe].def) / 700 + (aerialScore(header.player) - 62) / 420 + (takerQ - 60) / 900 + (aerialDuel ? duelQuality(aerialDuel) : 0), 0.03, 0.34);
     state.stats[side].xg = Math.round((state.stats[side].xg + q) * 100) / 100;
     if (!rng.chance(0.55)) {
       state.plays.push({ minute, side, route: "centro", outcome: "miss", set: "corner", shooterId: header.player.id, assisterId: taker?.player.id });

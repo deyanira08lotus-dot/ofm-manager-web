@@ -2,6 +2,7 @@
  * src/pages/MarketPage.tsx — Mercado de fichajes (FASE 4).
  * Escaparate con búsqueda avanzada, negociación, ventas, cesiones y renovaciones.
  */
+import { heightLabel, weightOf } from "@/game/duels";
 import { isWinterWindow, windowEndsIn, isClosingWindow, agentsFor, negotiateWithAgent } from "@/game/market";
 import { useEffect, useMemo, useState } from "react";
 import type { Player } from "@/types";
@@ -277,7 +278,7 @@ export default function MarketPage() {
                           <span className={`rounded px-1 text-[9px] font-black ${CLASS_STYLE[p.potentialClass]}`}>{p.potentialClass}</span>
                         </div>
                         <p className="truncate text-[11px] text-white/40">
-                          {p.age} años · {POSITION_MAP[p.position].label} · {p.playStyle}
+                          {p.age} años · {heightLabel(p)} · {POSITION_MAP[p.position].label} · {p.playStyle}
                         </p>
                         <p className="truncate text-[11px] text-white/35">{p.personality} · {l.sellerName}</p>
                       </div>
@@ -599,7 +600,7 @@ export default function MarketPage() {
               <div className="min-w-0 flex-1">
                 <p className="text-lg font-bold">{countryFlag(target.player.nationality)} {target.player.name}</p>
                 <p className="text-sm text-white/45">
-                  {target.player.age} años · {POSITION_MAP[target.player.position].label} · Potencial {target.player.potential} ({target.player.potentialClass})
+                  {target.player.age} años · {heightLabel(target.player)} · {weightOf(target.player)} kg · {POSITION_MAP[target.player.position].label} · Potencial {target.player.potential} ({target.player.potentialClass})
                 </p>
                 <p className="text-xs text-white/35">{target.player.playStyle} · {target.player.personality} · {target.sellerName}</p>
               </div>

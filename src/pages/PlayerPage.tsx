@@ -1,6 +1,7 @@
 /**
  * src/pages/PlayerPage.tsx — ficha completa del jugador.
  */
+import { heightLabel, weightOf, aerialScore, paceScore, dribbleScore } from "@/game/duels";
 import { useMemo, useState } from "react";
 import { ArrowLeft, Award, CalendarClock, Dumbbell, Footprints, Globe2, HeartPulse, History, Star, Target } from "lucide-react";
 import { Badge, Bar, Button, Card, RadarChart, Rating, Select } from "@/components/ui";
@@ -90,7 +91,7 @@ export default function PlayerPage({ playerId }: { playerId: string }) {
               {player.injury && <Badge className="border-rose-500/40 bg-rose-500/15 text-rose-300">{player.injury.name.startsWith("Sanción") ? "🟥 Suspendido" : "🩹 Lesionado"}</Badge>}
             </div>
             <p className="mt-1 text-sm text-white/50">
-              {POSITION_MAP[player.position].label} · {player.age} años · {countryName(player.nationality)} · {club?.name}
+              {POSITION_MAP[player.position].label} · {player.age} años · {heightLabel(player)} · {weightOf(player)} kg · {countryName(player.nationality)} · {club?.name}
             </p>
             <div className="mt-2 flex flex-wrap items-center gap-1.5">
               <Badge className={GROUP_COLORS[POSITION_MAP[player.position].group]}>{POSITION_MAP[player.position].short}</Badge>
@@ -227,6 +228,28 @@ export default function PlayerPage({ playerId }: { playerId: string }) {
         </div>
 
         <div className="space-y-5">
+          {player.position !== "GK" && (() => {
+            const air = Math.round(aerialScore(player)), pace = Math.round(paceScore(player)), dri = Math.round(dribbleScore(player));
+            const tag = (v: number, hi: string, mid: string, lo: string) => (v >= 75 ? hi : v >= 60 ? mid : lo);
+            const rows: [string, number, string][] = [
+              ["Juego aéreo", air, tag(air, "Gana casi todos los balones por arriba", "Defiende bien en el aire", "Pierde la mayoría de los saltos")],
+              ["Velocidad", pace, tag(pace, "Deja atrás a casi todos en carrera", "Rápido, compite en los duelos de carrera", "Lento: sufre en carreras")],
+              ["Regate", dri, tag(dri, "Se saca de encima a los rivales", "Se las arregla con el balón", "Le cuesta superar rivales")],
+            ];
+            return (
+              <Card title="En la cancha" subtitle={`${heightLabel(player)} · ${weightOf(player)} kg · cómo pesan sus atributos en los duelos`}>
+                <div className="space-y-2.5">
+                  {rows.map(([label, v, txt]) => (
+                    <div key={label}>
+                      <div className="mb-0.5 flex justify-between text-xs"><span className="text-white/55">{label}</span><span className="font-bold tabular-nums">{v}</span></div>
+                      <Bar value={v} />
+                      <p className="mt-0.5 text-[11px] text-white/40">{txt}</p>
+                    </div>
+                  ))}
+                </div>
+              </Card>
+            );
+          })()}
           <Card title="Atributos" subtitle="Escala 1-99 · se desarrollan con el entrenamiento y la experiencia">
             <div className="grid gap-5 sm:grid-cols-2">
               {ATTRIBUTE_GROUPS.filter((g) => (player.position === "GK" ? true : g.key !== "goalkeeping")).map((g) => (

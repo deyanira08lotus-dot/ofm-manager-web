@@ -1,6 +1,7 @@
 /**
  * src/pages/SquadPage.tsx — plantilla completa con filtros, orden y vistas responsive.
  */
+import { heightLabel, heightOf } from "@/game/duels";
 import { useMemo, useState } from "react";
 import { ArrowDownUp, BarChart3, Filter, Search } from "lucide-react";
 import { Badge, Bar, Card, Rating, Select } from "@/components/ui";
@@ -177,6 +178,7 @@ export default function SquadPage() {
                 <th className="px-4 py-3 text-left">Jugador</th>
                 <th className="px-2 py-3 text-left">Pos.</th>
                 <th className="px-2 py-3 text-center">Edad</th>
+                <th className="px-2 py-3 text-center">Alt.</th>
                 <th className="px-2 py-3 text-center">Nivel</th>
                 <th className="px-2 py-3 text-center">Pot.</th>
                 <th className="px-2 py-3 text-left">Forma</th>
@@ -204,6 +206,7 @@ export default function SquadPage() {
                     <Badge className={GROUP_COLORS[POSITION_MAP[p.position].group]}>{POSITION_MAP[p.position].short}</Badge>
                   </td>
                   <td className="px-2 py-2.5 text-center tabular-nums text-white/60">{p.age}</td>
+                  <td className="px-2 py-2.5 text-center tabular-nums text-white/60">{(heightOf(p) / 100).toFixed(2)}</td>
                   <td className="px-2 py-2.5 text-center"><span className={`font-bold ${ratingColor(p.overall)}`}>{p.overall}</span></td>
                   <td className="px-2 py-2.5 text-center">
                     <span className={`rounded px-1.5 py-0.5 text-[10px] font-black ${CLASS_STYLE[p.potentialClass]}`}>{p.potentialClass}</span>
@@ -236,7 +239,7 @@ export default function SquadPage() {
                 </div>
                 <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-white/45">
                   <Badge className={GROUP_COLORS[POSITION_MAP[p.position].group]}>{POSITION_MAP[p.position].short}</Badge>
-                  <span className="whitespace-nowrap">{p.age} años</span>
+                  <span className="whitespace-nowrap">{p.age} años · {heightLabel(p)}</span>
                   <span className="min-w-0 break-words">{p.playStyle}</span>
                 </div>
                 {availability(p) && (
