@@ -198,8 +198,38 @@ export function joinWorldLeague(
     awayId: f.awayId === target.id ? club.id : f.awayId,
   }));
 
+  // El nuevo manager hereda lo que ya jugó el club IA al que reemplaza (partidos, puntos y goles)
+  next.table = rebuildWorldTable(next).table;
   next.updatedAt = Date.now();
   return { league: next };
+}
+
+/**
+ * Recalcula la clasificación a partir de los partidos jugados. Si la tabla guardada ya coincide
+ * devuelve la misma liga (sin cambios); si no (p. ej. un manager entró a mitad de torneo y
+ * quedó con 0 partidos), la corrige.
+ */
+export function rebuildWorldTable(league: WorldLeague): WorldLeague {
+  const t: Record<string, TableRow> = {};
+  league.members.forEach((m) => { t[m.id] = emptyRow(m.id); });
+  const played = league.fixtures.filter((f) => f.played && f.homeGoals != null && f.awayGoals != null)
+    .sort((a, b) => a.round - b.round);
+  for (const f of played) {
+    const h = t[f.homeId], a = t[f.awayId];
+    if (!h || !a) continue;
+    const hg = f.homeGoals!, ag = f.awayGoals!;
+    h.played++; a.played++;
+    h.gf += hg; h.ga += ag; a.gf += ag; a.ga += hg;
+    if (hg > ag) { h.won++; a.lost++; h.points += 3; h.form.push("V"); a.form.push("D"); }
+    else if (hg < ag) { a.won++; h.lost++; a.points += 3; a.form.push("V"); h.form.push("D"); }
+    else { h.drawn++; a.drawn++; h.points++; a.points++; h.form.push("E"); a.form.push("E"); }
+  }
+  Object.values(t).forEach((r) => { r.form = r.form.slice(-5); });
+  const same = league.members.every((m) => {
+    const cur = league.table[m.id];
+    return cur && cur.played === t[m.id].played && cur.points === t[m.id].points && cur.gf === t[m.id].gf && cur.ga === t[m.id].ga;
+  });
+  return same ? league : { ...league, table: t, updatedAt: Date.now() };
 }
 
 export function leaveWorldLeague(league: WorldLeague, clubId: string, baseRating: number): WorldLeague {

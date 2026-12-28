@@ -87,7 +87,7 @@ import {
   type PressQuestion, type TalkPreview,
 } from "@/game/dressingroom";
 import {
-  acceptUserOffer, buildChallenge, buildOffer, createWorldLeague, isMember, joinWorldLeague, leaveWorldLeague,
+  acceptUserOffer, buildChallenge, buildOffer, createWorldLeague, isMember, joinWorldLeague, leaveWorldLeague, rebuildWorldTable,
   commitWorldLiveResult, nextWorldFixture, playWorldRound, settleOffer, startWorldLeague, validateOffer,
   worldLeagueId, worldMember,
   applyRatingResult, emptyRating, ELO_START, QUICK_CHAT,
@@ -460,7 +460,16 @@ export function GameProvider({ children }: { children: ReactNode }) {
       const prof = await backend.ensureProfile(u);
       setProfile(prof);
       let c = await backend.getClubByOwner(u.uid);
-      if (c && c.timeV !== 2) c = await migrateToRealTime(c);
+      if (c && c.timeV !== 2) {
+        // Si ya se migró en este dispositivo pero la nube no guardó la marca, no se repite (movería las fechas otra vez)
+        let done = false;
+        try { done = localStorage.getItem(`fm.timeV2:${c.id}`) === "1"; } catch { /* sin storage */ }
+        if (done) c = { ...c, timeV: 2, seasonId: seasonIdOf() };
+        else {
+          c = await migrateToRealTime(c);
+          try { localStorage.setItem(`fm.timeV2:${c.id}`, "1"); } catch { /* sin storage */ }
+        }
+      }
       if (c) {
         const [pl, st, nw, mt] = await Promise.all([
           backend.getPlayers(c.id),
@@ -698,7 +707,20 @@ export function GameProvider({ children }: { children: ReactNode }) {
           backend.saveSeasonHistory(sh).catch(() => {});
         }
         let squad = sorted;
+        // La "temporada del historial" puede venir adelantada del reloj antiguo (3× más rápido) y las reglas
+        // impiden retrocederla en la nube. Se usa una referencia local para no repetir el cierre en cada recarga.
+        {
+          let baseline = sh.lastSeasonId;
+          try { baseline = localStorage.getItem(`fm.seasonBase:${c.id}`) ?? baseline; } catch { /* sin storage */ }
+          const cur = seasonIdOf();
+          if (baseline > cur) {
+            baseline = cur;
+            try { localStorage.setItem(`fm.seasonBase:${c.id}`, cur); } catch { /* sin storage */ }
+          }
+          sh = { ...sh, lastSeasonId: baseline };
+        }
         if (seasonChanged(sh)) {
+          try { localStorage.setItem(`fm.seasonBase:${c.id}`, seasonIdOf()); } catch { /* sin storage */ }
           const roll = rolloverSeason({ club: c, players: squad, staff: st, league: lg, history: sh });
           const removed = squad.filter((p) => !roll.players.some((x) => x.id === p.id)).map((p) => p.id);
           const prevGoals = c.board.goals;
@@ -777,6 +799,8 @@ export function GameProvider({ children }: { children: ReactNode }) {
             backend.saveWorldLeague(wl).catch(() => {});
           }
         }
+        // Corrige tablas con 0 partidos de managers que entraron a mitad de torneo
+        { const fixedWl = rebuildWorldTable(wl); if (fixedWl !== wl) { wl = fixedWl; backend.saveWorldLeague(wl).catch(() => {}); } }
         setWorld(wl);
 
       /* Draft compartido de la Liga Mundial */
