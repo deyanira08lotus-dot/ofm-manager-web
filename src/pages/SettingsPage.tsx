@@ -23,7 +23,7 @@ const ENV_VARS = [
 ];
 
 export default function SettingsPage() {
-  const { profile, mode, logout, user, club } = useGame();
+  const { profile, mode, logout, user, club, addTestFunds } = useGame();
 
   return (
     <div className="space-y-5">
@@ -124,6 +124,14 @@ export default function SettingsPage() {
           </ol>
         </Card>
       </div>
+
+      {club?.name === "Giant Killing" && (
+        <Card title="🧪 Pruebas de fichajes" subtitle="Solo para tu club de pruebas">
+          <button className="btn-primary w-full" onClick={() => addTestFunds(30_000_000)}>
+            Añadir 30 M € al club
+          </button>
+        </Card>
+      )}
 
       <Card title="Cuenta" subtitle={profile?.email}>
         <div className="flex flex-wrap gap-3">

@@ -108,6 +108,8 @@ import { addUnseenReplay } from "@/lib/replays";
 import { kickoffOf, phaseOf, scheduledMinute, breakEndsAt, MIN_MS } from "@/game/schedule";
 
 interface GameState {
+  /** Solo para pruebas: suma dinero al club */
+  addTestFunds(amount: number): Promise<void>;
   ready: boolean;
   user: AuthUser | null;
   profile: UserProfile | null;
@@ -1707,6 +1709,18 @@ export function GameProvider({ children }: { children: ReactNode }) {
         setRawPlayers((prev) => prev.map((p) => (p.id === playerId ? res.player! : p)));
         await Promise.all([backend.savePlayer(res.player), backend.saveClub(res.club), backend.saveMarket(res.market)]);
         return null;
+      },
+
+      async addTestFunds(amount) {
+        if (!club) return;
+        const c: Club = JSON.parse(JSON.stringify(club));
+        c.finances.balance += amount;
+        c.finances.ledger = [
+          { date: gameNow().toISOString(), concept: "Inyección de fondos (pruebas)", amount, type: "in" as const },
+          ...c.finances.ledger,
+        ].slice(0, 40);
+        setClub(c);
+        await backend.saveClub(c).catch(() => {});
       },
 
       async signPlayer(listingId, viaClause) {
