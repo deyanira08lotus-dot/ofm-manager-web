@@ -168,6 +168,8 @@ interface GameState {
   /** Desafía a otro manager (por su uid) a un amistoso en vivo */
   challengeManagerByUid(uid: string): Promise<string | null>;
   buyLoanOption(playerId: string): Promise<string | null>;
+  /** Saca a un jugador de la plantilla: rescindir contrato (pagas indemnización) o venta inmediata (cobras ~60% del valor) */
+  releasePlayer(playerId: string, mode: "rescind" | "sellnow"): Promise<string | null>;
   listForSale(playerId: string, price: number): Promise<void>;
   unlist(playerId: string): Promise<void>;
   toggleLoan(playerId: string): Promise<void>;
@@ -1809,6 +1811,56 @@ export function GameProvider({ children }: { children: ReactNode }) {
           title: `Trueque cerrado: ${own.name} por ${res.player.name}`,
           body: `El ${listing.sellerName} se queda con ${own.name}${cash > 0 ? ` y recibe ${Math.round(cash).toLocaleString("es-ES")} € más` : ""}. ${res.player.name} ya es de tu club.`,
           read: false, important: true,
+        };
+        setNews((prev) => [item, ...prev]);
+        backend.addNews(club.id, item).catch(() => {});
+        return null;
+      },
+
+      async releasePlayer(playerId, mode) {
+        if (!club || !market) return "Sin club";
+        const p = rawPlayers.find((x) => x.id === playerId);
+        if (!p) return "Jugador no encontrado.";
+        if (rawPlayers.length <= 16) return "La plantilla no puede bajar de 16 jugadores.";
+        const now = gameNow();
+        const weeksLeft = Math.max(0, (Date.parse(p.contract.expires) - now.getTime()) / (7 * 86400000));
+        const amount = mode === "sellnow"
+          ? Math.round((p.value * 0.6) / 1000) * 1000
+          : Math.round((p.contract.wage * weeksLeft * 0.4) / 1000) * 1000;
+        if (mode === "rescind" && club.finances.balance < amount) return "No hay saldo para pagar la indemnización.";
+        const c: Club = JSON.parse(JSON.stringify(club));
+        c.finances.balance += mode === "sellnow" ? amount : -amount;
+        c.squadSize = Math.max(0, rawPlayers.length - 1);
+        c.finances.ledger = [
+          { date: now.toISOString(), concept: mode === "sellnow" ? `Venta inmediata: ${p.name}` : `Rescisión de contrato: ${p.name}`, amount, type: (mode === "sellnow" ? "in" : "out") as "in" | "out" },
+          ...c.finances.ledger,
+        ].slice(0, 40);
+        // Quitarlo de la alineación y del banquillo
+        let tacticsChanged = false;
+        if (c.tactics) {
+          const lineup = { ...c.tactics.lineup };
+          for (const k of Object.keys(lineup)) if (lineup[k] === playerId) { lineup[k] = null; tacticsChanged = true; }
+          const bench = (c.tactics.bench ?? []).filter((id) => id !== playerId);
+          if (bench.length !== (c.tactics.bench ?? []).length) tacticsChanged = true;
+          c.tactics = { ...c.tactics, lineup, bench };
+        }
+        const mk = mkUnlist(market, playerId);
+        setClub(c);
+        setMarket(mk);
+        setRawPlayers((prev) => prev.filter((x) => x.id !== playerId));
+        await Promise.all([
+          backend.removePlayer(playerId),
+          backend.saveClub(c),
+          backend.saveMarket(mk),
+          tacticsChanged && c.tactics ? backend.saveTactics(c.id, c.tactics) : Promise.resolve(),
+        ]).catch(() => {});
+        const item: NewsItem = {
+          id: uid("news"), clubId: club.id, date: now.toISOString(), category: "mercado",
+          title: mode === "sellnow" ? `${p.name} sale del club` : `Contrato rescindido: ${p.name}`,
+          body: mode === "sellnow"
+            ? `Venta inmediata de ${p.name} por ${amount.toLocaleString("es-ES")} €.`
+            : `${p.name} queda libre. Indemnización pagada: ${amount.toLocaleString("es-ES")} €.`,
+          read: false,
         };
         setNews((prev) => [item, ...prev]);
         backend.addNews(club.id, item).catch(() => {});

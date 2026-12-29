@@ -13,10 +13,12 @@ import { ATTRIBUTE_GROUPS, ATTRIBUTE_LABELS, GROUP_COLORS, PERSONALITIES, POSITI
 import { fameIndex, fameLabel } from "@/game/fame";
 import { formatGameDate } from "@/game/time";
 import { navigate } from "@/lib/router";
+import { suggestedPrice } from "@/game/market";
 import type { AttributeKey } from "@/types";
 
 export default function PlayerPage({ playerId }: { playerId: string }) {
-  const { players, club, setPlayerTraining } = useGame();
+  const { players, club, setPlayerTraining, market, listForSale, unlist, toggleLoan, releasePlayer } = useGame();
+  const [actMsg, setActMsg] = useState<string | null>(null);
   const player = players.find((p) => p.id === playerId);
   const [saving, setSaving] = useState(false);
 
@@ -135,6 +137,39 @@ export default function PlayerPage({ playerId }: { playerId: string }) {
       {/* Acciones rápidas: primero lo interactivo, para no tener que bajar
           toda la ficha (rendimiento, popularidad, atributos...) solo para
           cambiar el rol o el foco de entrenamiento de un jugador. */}
+      {/* Acciones: vender, ceder, renovar, rescindir */}
+      {market && (() => {
+        const asking = market.listedForSale[player.id];
+        const onLoan = market.listedForLoan.includes(player.id);
+        const weeksLeft = Math.max(0, (Date.parse(player.contract.expires) - Date.now()) / (7 * 86400000));
+        const rescindCost = Math.round((player.contract.wage * weeksLeft * 0.4) / 1000) * 1000;
+        const sellNow = Math.round((player.value * 0.6) / 1000) * 1000;
+        return (
+          <Card title="Acciones del jugador" subtitle="Vender, ceder, renovar o sacarlo de la plantilla">
+            <div className="grid grid-cols-2 gap-2">
+              {asking === undefined ? (
+                <Button variant="outline" onClick={() => { listForSale(player.id, suggestedPrice(player)); setActMsg(`En venta por ${money(suggestedPrice(player))}. Las ofertas llegan en Mercado → Ofertas.`); }}>Poner en venta</Button>
+              ) : (
+                <Button variant="subtle" onClick={() => { unlist(player.id); setActMsg("Retirado de la venta."); }}>Retirar de venta</Button>
+              )}
+              <Button variant={onLoan ? "subtle" : "outline"} onClick={() => { toggleLoan(player.id); setActMsg(onLoan ? "Retirado de cesión." : "Disponible para cesión."); }}>{onLoan ? "Quitar cesión" : "Ofrecer cesión"}</Button>
+              <Button variant="outline" onClick={() => { try { sessionStorage.setItem("gp_renew", player.id); } catch { /* */ } navigate("/mercado"); }}>Renovar contrato</Button>
+              <Button variant="outline" onClick={async () => {
+                if (!confirm(`Venta inmediata de ${player.name} por ${money(sellNow)} (60% de su valor). ¿Confirmas?`)) return;
+                const err = await releasePlayer(player.id, "sellnow");
+                if (err) setActMsg(err); else navigate("/plantilla");
+              }}>Venta inmediata ({money(sellNow)})</Button>
+            </div>
+            <Button className="mt-2 w-full" variant="danger" onClick={async () => {
+              if (!confirm(`Rescindir el contrato de ${player.name} te cuesta ${money(rescindCost)} y quedará libre. ¿Confirmas?`)) return;
+              const err = await releasePlayer(player.id, "rescind");
+              if (err) setActMsg(err); else navigate("/plantilla");
+            }}>Rescindir contrato ({money(rescindCost)})</Button>
+            {actMsg && <p className="mt-2 text-xs text-white/60">{actMsg}</p>}
+          </Card>
+        );
+      })()}
+
       <Card title="Entrenamiento individual" subtitle="Se aplica en el procesado diario del servidor">
         <div className="grid gap-3 sm:grid-cols-2">
           <Select
