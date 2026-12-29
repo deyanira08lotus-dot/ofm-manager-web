@@ -49,7 +49,11 @@ export default function LineupPage() {
   );
 
   const displayBench = useMemo(
-    () => (tactics ? (tactics.bench ?? []).map((id) => byId.get(id)).filter((p): p is Player => !!p) : []),
+    () => {
+      if (!tactics) return [];
+      const inLineup = new Set(Object.values(tactics.lineup).filter(Boolean) as string[]);
+      return (tactics.bench ?? []).filter((id) => !inLineup.has(id)).map((id) => byId.get(id)).filter((p): p is Player => !!p);
+    },
     [tactics, byId]
   );
 
@@ -77,8 +81,12 @@ export default function LineupPage() {
     // Si el jugador ya estaba en otro hueco, intercambiar
     const prevSlot = Object.keys(lineup).find((s) => lineup[s] === playerId && s !== slot);
     if (prevSlot) lineup[prevSlot] = tactics.lineup[slot] ?? null;
+    const displaced = tactics.lineup[slot] ?? null;
     lineup[slot] = playerId;
-    set({ lineup });
+    // El que entra deja de estar en el banquillo; el que sale de titular pasa al banquillo
+    let bench = displayBench.map((b) => b.id).filter((id) => id !== playerId);
+    if (displaced && displaced !== playerId && !prevSlot && !bench.includes(displaced) && bench.length < 7) bench = [...bench, displaced];
+    set({ lineup, bench });
     setPicking(null);
   };
 
