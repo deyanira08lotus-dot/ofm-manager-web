@@ -108,8 +108,6 @@ import { addUnseenReplay } from "@/lib/replays";
 import { kickoffOf, phaseOf, scheduledMinute, breakEndsAt, MIN_MS } from "@/game/schedule";
 
 interface GameState {
-  /** Solo para pruebas: suma dinero al club */
-  addTestFunds(amount: number): Promise<void>;
   ready: boolean;
   user: AuthUser | null;
   profile: UserProfile | null;
@@ -925,6 +923,23 @@ export function GameProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  /* Regalo único de 30 M € para Giant Killing (a petición del dueño, para probar fichajes) */
+  useEffect(() => {
+    if (!ready || !club || club.name !== "Giant Killing") return;
+    const key = `fm.grant30M:${club.id}`;
+    try { if (localStorage.getItem(key)) return; } catch { return; }
+    try { localStorage.setItem(key, "1"); } catch { /* */ }
+    const c: Club = JSON.parse(JSON.stringify(club));
+    c.finances.balance += 30_000_000;
+    c.finances.ledger = [
+      { date: gameNow().toISOString(), concept: "Ingreso extraordinario de la directiva", amount: 30_000_000, type: "in" as const },
+      ...c.finances.ledger,
+    ].slice(0, 40);
+    setClub(c);
+    backend.saveClub(c).catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, club?.id]);
+
   /* Mercado en tiempo real: cada 20 s retira del escaparate lo que otro manager ya fichó */
   useEffect(() => {
     if (!club || !market) return;
@@ -1709,18 +1724,6 @@ export function GameProvider({ children }: { children: ReactNode }) {
         setRawPlayers((prev) => prev.map((p) => (p.id === playerId ? res.player! : p)));
         await Promise.all([backend.savePlayer(res.player), backend.saveClub(res.club), backend.saveMarket(res.market)]);
         return null;
-      },
-
-      async addTestFunds(amount) {
-        if (!club) return;
-        const c: Club = JSON.parse(JSON.stringify(club));
-        c.finances.balance += amount;
-        c.finances.ledger = [
-          { date: gameNow().toISOString(), concept: "Inyección de fondos (pruebas)", amount, type: "in" as const },
-          ...c.finances.ledger,
-        ].slice(0, 40);
-        setClub(c);
-        await backend.saveClub(c).catch(() => {});
       },
 
       async signPlayer(listingId, viaClause) {
