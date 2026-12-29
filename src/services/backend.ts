@@ -812,9 +812,17 @@ const firebaseBackend: Backend = {
 
   async getNews(clubId) {
     const { collection, getDocs, limit, orderBy, query } = await import("firebase/firestore");
-    const q = query(collection(fb()!.db, "clubs", clubId, "news"), orderBy("date", "desc"), limit(30));
+    const q = query(collection(fb()!.db, "clubs", clubId, "news"), orderBy("date", "desc"), limit(200));
     const snap = await getDocs(q);
-    return snap.docs.map((d) => d.data() as NewsItem);
+    const all = snap.docs.map((d) => d.data() as NewsItem);
+    /* Las noticias del reloj antiguo (fechas "en el futuro", p. ej. 2029) ocupaban todo el
+       listado y tapaban las nuevas: van al final y con fecha ajustada al presente. */
+    const limitMs = Date.now() + 2 * 86400000;
+    const okNews = all.filter((n) => Date.parse(n.date) <= limitMs);
+    const oldClock = all
+      .filter((n) => Date.parse(n.date) > limitMs)
+      .map((n) => ({ ...n, date: new Date(Date.now() - 60 * 86400000).toISOString() }));
+    return [...okNews, ...oldClock].slice(0, 60);
   },
 
   async markNewsRead(clubId, newsId) {
