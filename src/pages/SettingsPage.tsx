@@ -127,9 +127,7 @@ export default function SettingsPage() {
 
       {club?.name === "Giant Killing" && (
         <Card title="🧪 Pruebas de fichajes" subtitle="Solo para tu club de pruebas">
-          <button className="btn-primary w-full" onClick={() => addTestFunds(30_000_000)}>
-            Añadir 30 M € al club
-          </button>
+          <Button onClick={() => addTestFunds(30_000_000)}>Añadir 30 M € al club</Button>
         </Card>
       )}
 
