@@ -105,6 +105,9 @@ export interface Backend {
   getWorldLeague(leagueId: string): Promise<WorldLeague | null>;
   saveWorldLeague(league: WorldLeague): Promise<void>;
   listWorldLeagues(): Promise<WorldLeague[]>;
+  /** Registro compartido de jugadores del escaparate que ya fichó algún manager */
+  getTakenPlayers(scope: string): Promise<string[]>;
+  markPlayerTaken(scope: string, country: string, playerId: string): Promise<void>;
   getLeagueChat(leagueId: string): Promise<LeagueChatMsg[]>;
   postLeagueChat(league: { id: string; country: string; division: number; seasonId: string }, msg: LeagueChatMsg): Promise<void>;
   sendOffer(offer: UserTransferOffer): Promise<void>;
@@ -515,6 +518,14 @@ const localBackend: Backend = {
     const all = read<Record<string, WorldLeague>>(LS.worlds, {});
     all[league.id] = league;
     write(LS.worlds, all);
+  },
+  async getTakenPlayers(scope) {
+    return read<Record<string, string[]>>("fm.takenPlayers", {})[scope] ?? [];
+  },
+  async markPlayerTaken(scope, _country, playerId) {
+    const all = read<Record<string, string[]>>("fm.takenPlayers", {});
+    all[scope] = Array.from(new Set([...(all[scope] ?? []), playerId])).slice(-300);
+    write("fm.takenPlayers", all);
   },
   async getLeagueChat(leagueId) {
     return read<Record<string, LeagueChatMsg[]>>("fm.leagueChat", {})[leagueId] ?? [];
@@ -1039,6 +1050,26 @@ const firebaseBackend: Backend = {
   /* Chat de la liga: vive en un documento aparte `<liga>__chat` dentro de worldLeagues
      (así encaja en las reglas ya publicadas y no hace falta cambiarlas). Sin `updatedAt`,
      el listado de ligas no lo ve. */
+  /* Registro compartido de fichajes del escaparate (mismo truco que el chat: doc en
+     `worldLeagues` sin `updatedAt`, así encaja en las reglas publicadas). */
+  async getTakenPlayers(scope) {
+    const { doc, getDoc } = await import("firebase/firestore");
+    const snap = await getDoc(doc(fb()!.db, "worldLeagues", `${scope}__taken`));
+    return snap.exists() ? ((snap.data() as { taken?: string[] }).taken ?? []) : [];
+  },
+  async markPlayerTaken(scope, country, playerId) {
+    const { doc, getDoc, setDoc, updateDoc, arrayUnion } = await import("firebase/firestore");
+    const ref = doc(fb()!.db, "worldLeagues", `${scope}__taken`);
+    const snap = await getDoc(ref);
+    if (!snap.exists()) {
+      await setDoc(ref, {
+        id: `${scope}__taken`, country, division: 0, seasonId: "taken",
+        createdAt: Date.now(), status: "abierta", fixtures: [], members: [], capacity: 0, taken: [playerId],
+      });
+      return;
+    }
+    await updateDoc(ref, { taken: arrayUnion(playerId) });
+  },
   async getLeagueChat(leagueId) {
     const { doc, getDoc } = await import("firebase/firestore");
     const snap = await getDoc(doc(fb()!.db, "worldLeagues", `${leagueId}__chat`));

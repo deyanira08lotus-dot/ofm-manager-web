@@ -309,6 +309,24 @@ interface PvpRef {
 /** Cantidad de mensajes de chat ya vistos (para no repintar sin cambios) */
 const chatLen = { current: 0 };
 
+/** Escaparate compartido: scope = periodo + país (el mismo para todos los managers del país) */
+function takenScope(mk: MarketState, country: string): string {
+  return `mk${mk.periodIndex}_${country}`;
+}
+
+/** Quita del escaparate los jugadores que otro manager ya fichó */
+async function dropTakenListings(mk: MarketState, country: string): Promise<MarketState> {
+  try {
+    const taken = await backend.getTakenPlayers(takenScope(mk, country));
+    if (taken.length === 0) return mk;
+    const set = new Set(taken);
+    const left = mk.listings.filter((l) => !set.has(l.player.id));
+    return left.length === mk.listings.length ? mk : { ...mk, listings: left };
+  } catch {
+    return mk;
+  }
+}
+
 function pvpFresh(sess: LiveSession, viewSide: "home" | "away"): LiveMatchState {
   const hostHome = sess.hostSide === "home";
   const home = hostHome ? sess.hostTeam : (sess.guestTeam as NonNullable<LiveSession["guestTeam"]>);
@@ -379,6 +397,8 @@ export function GameProvider({ children }: { children: ReactNode }) {
   const [rankings, setRankings] = useState<RankingRow[]>([]);
   const [league, setLeague] = useState<LeagueState | null>(null);
   const [market, setMarket] = useState<MarketState | null>(null);
+  const marketRef = useRef<MarketState | null>(null);
+  marketRef.current = market;
   const [academy, setAcademy] = useState<AcademyState | null>(null);
   const [draft, setDraft] = useState<DraftState | null>(null);
   const [staffMarket, setStaffMarket] = useState<StaffState | null>(null);
@@ -595,6 +615,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
         let mk = await backend.getMarket(c.id);
         if (!mk) mk = createMarket(c);
         else mk = refreshMarket(mk, c);
+        mk = await dropTakenListings(mk, c.country);
         /* Fin de cesión: los jugadores cedidos vuelven a su club */
         {
           const back = returnLoans(mk);
@@ -901,6 +922,26 @@ export function GameProvider({ children }: { children: ReactNode }) {
       setLoadingClub(false);
     }
   }, []);
+
+  /* Mercado en tiempo real: cada 20 s retira del escaparate lo que otro manager ya fichó */
+  useEffect(() => {
+    if (!club || !market) return;
+    const country = club.country;
+    const t = window.setInterval(async () => {
+      const cur = marketRef.current;
+      if (!cur) return;
+      const fresh = await dropTakenListings(cur, country);
+      if (fresh.listings.length !== cur.listings.length) {
+        setMarket((prev) => {
+          if (!prev) return prev;
+          const ids = new Set(fresh.listings.map((l) => l.player.id));
+          return { ...prev, listings: prev.listings.filter((l) => ids.has(l.player.id)) };
+        });
+      }
+    }, 20000);
+    return () => window.clearInterval(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [club?.id, !!market]);
 
   useEffect(() => {
     const unsub = backend.onAuth(async (u) => {
@@ -1670,6 +1711,17 @@ export function GameProvider({ children }: { children: ReactNode }) {
 
       async signPlayer(listingId, viaClause) {
         if (!club || !market) return "Sin club";
+        {
+          const lst = market.listings.find((l) => l.id === listingId);
+          if (lst) {
+            const fresh = await dropTakenListings(market, club.country);
+            if (!fresh.listings.some((l) => l.id === listingId)) {
+              setMarket(fresh);
+              return "Otro manager ya fichó a este jugador. Se ha retirado del mercado.";
+            }
+          }
+        }
+        const signedPid = market.listings.find((l) => l.id === listingId)?.player.id;
         const res = viaClause
           ? payReleaseClause(market, club, rawPlayers.length, listingId)
           : completeSigning(market, club, rawPlayers.length, listingId);
@@ -1682,6 +1734,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
           backend.saveClub(res.club),
           backend.saveMarket(res.market),
         ]);
+        if (signedPid) backend.markPlayerTaken(takenScope(market, club.country), club.country, signedPid).catch(() => {});
         const item: NewsItem = {
           id: uid("news"), clubId: club.id, date: gameNow().toISOString(), category: "mercado",
           title: `Fichaje cerrado: ${res.player.name}`,
@@ -1698,6 +1751,13 @@ export function GameProvider({ children }: { children: ReactNode }) {
         const listing = market.listings.find((l) => l.id === listingId);
         const own = rawPlayers.find((p) => p.id === ownPlayerId);
         if (!listing || !own) return "La operación ya no es posible.";
+        {
+          const fresh = await dropTakenListings(market, club.country);
+          if (!fresh.listings.some((l) => l.id === listingId)) {
+            setMarket(fresh);
+            return "Otro manager ya fichó a este jugador. Se ha retirado del mercado.";
+          }
+        }
         if (listing.kind !== "transfer") return "El trueque solo vale para traspasos.";
         if (rawPlayers.length <= 16) return "Plantilla demasiado corta para entregar a un jugador.";
         const credit = Math.round(own.value * 0.85);
@@ -1722,6 +1782,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
         setRawPlayers((prev) => [...prev.filter((p) => p.id !== ownPlayerId), res.player!].sort((a, b) => b.overall - a.overall));
         backend.removePlayer(ownPlayerId).catch(() => {});
         await Promise.all([backend.addPlayer(res.player), backend.saveClub(clubAfter), backend.saveMarket(res.market)]);
+        backend.markPlayerTaken(takenScope(market, club.country), club.country, listing.player.id).catch(() => {});
         const item: NewsItem = {
           id: uid("news"), clubId: club.id, date: gameNow().toISOString(), category: "mercado",
           title: `Trueque cerrado: ${own.name} por ${res.player.name}`,
