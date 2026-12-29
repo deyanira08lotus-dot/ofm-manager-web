@@ -12,7 +12,7 @@ import { hashSeed } from "./rng";
 import { FACE_GROUPS, FACE_CLEAN } from "./data/faceGroups";
 
 export const PHOTO_POOL_SIZE = 1300;
-export const YOUTH_MAX_AGE = 18;
+export const YOUTH_MAX_AGE = 19;
 
 type G = "A" | "J" | "L" | "E" | "X";
 
@@ -34,7 +34,17 @@ const MIX: Record<string, Partial<Record<G, number>>> = {
 };
 const DEFAULT_MIX: Partial<Record<G, number>> = { E: 70, L: 20, A: 10 };
 
-const CLEAN = new Set(FACE_CLEAN);
+/**
+ * Rostros que se ven JÓVENES (piel lisa, sin barba ni calvicie), elegidos a mano entre los
+ * rostros sin barba. Los juveniles solo usan estos, para que no parezcan veteranos.
+ */
+const YOUNG_FACES = new Set([
+  1, 2, 3, 4, 5, 7, 11, 13, 16, 17, 21, 22, 23, 25, 27, 28, 29, 31, 34, 35, 38, 39, 47, 48, 50, 60, 70, 72, 75, 82,
+  88, 93, 94, 97, 101, 102, 105, 111, 112, 113, 114, 122, 123, 128, 129, 139, 141, 142, 143, 146, 147, 159, 168,
+  171, 174, 175, 182, 187, 197, 201, 203, 206, 211, 226, 229, 239, 241, 242, 246, 247, 251, 252, 259, 267, 268,
+  270, 271, 276, 283, 286, 292, 301, 302, 401, 408, 412, 414, 418, 421, 429, 431, 458, 464, 465, 472, 484, 493, 499,
+]);
+const CLEAN = new Set(FACE_CLEAN.filter((n) => YOUNG_FACES.has(n)));
 const CLEAN_POOLS: Record<G, number[]> = {
   A: FACE_GROUPS.A.filter((n) => CLEAN.has(n)),
   J: FACE_GROUPS.J.filter((n) => CLEAN.has(n)),

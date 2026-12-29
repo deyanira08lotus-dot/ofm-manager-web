@@ -1826,7 +1826,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
           backend.addPlayer(res.player),
           backend.saveClub(res.club),
           backend.saveAcademy(res.academy),
-        ]);
+        ]).catch(() => {});
         const item: NewsItem = {
           id: uid("news"), clubId: club.id, date: gameNow().toISOString(), category: "academia",
           title: `${res.player.name} sube al primer equipo`,
@@ -1854,7 +1854,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
         setAcademy(res.academy);
         setClub(res.club);
         setRawPlayers((prev) => [...prev, res.player!].sort((a, b) => b.overall - a.overall));
-        await Promise.all([backend.addPlayer(res.player), backend.saveClub(res.club), backend.saveAcademy(res.academy)]);
+        await Promise.all([backend.addPlayer(res.player), backend.saveClub(res.club), backend.saveAcademy(res.academy)]).catch(() => {});
         const item: NewsItem = {
           id: uid("news"), clubId: club.id, date: gameNow().toISOString(), category: "academia",
           title: `${res.player.name} sube desde la cantera`,

@@ -188,6 +188,16 @@ function read<T>(key: string, fallback: T): T {
 function write(key: string, value: unknown) {
   localStorage.setItem(key, JSON.stringify(value));
 }
+
+/* --- Compatibilidad con las reglas de Firestore tras pasar al tiempo real ---
+   Las reglas impiden que ciertos contadores retrocedan (periodIndex, seasonId, lastSeasonId). El reloj antiguo
+   iba 3 veces más rápido, así que los valores guardados quedaron "en el futuro". Los guardamos con un desplazamiento
+   que siempre es mayor (y crece con el tiempo real) y lo quitamos al leer. */
+const PERIOD_SHIFT = 100000;
+const shiftPeriod = (n: number) => (n >= PERIOD_SHIFT ? n : n + PERIOD_SHIFT);
+const unshiftPeriod = (n: number) => (n >= PERIOD_SHIFT ? n - PERIOD_SHIFT : n);
+const shiftSeason = (id: string) => (id.startsWith("~") ? id : `~${id}`);
+const unshiftSeason = (id: string) => (id.startsWith("~") ? id.slice(1) : id);
 function hash(s: string): string {
   let h = 5381;
   for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0;
@@ -889,11 +899,13 @@ const firebaseBackend: Backend = {
   async getAcademy(clubId) {
     const { doc, getDoc } = await import("firebase/firestore");
     const snap = await getDoc(doc(fb()!.db, "academies", clubId));
-    return snap.exists() ? (snap.data() as AcademyState) : null;
+    if (!snap.exists()) return null;
+    const a = snap.data() as AcademyState;
+    return { ...a, periodIndex: unshiftPeriod(a.periodIndex) };
   },
   async saveAcademy(state) {
     const { doc, setDoc } = await import("firebase/firestore");
-    await setDoc(doc(fb()!.db, "academies", state.clubId), state);
+    await setDoc(doc(fb()!.db, "academies", state.clubId), { ...state, periodIndex: shiftPeriod(state.periodIndex) });
   },
   /* El draft compartido vive en un documento de `worldLeagues` (`<id>__draft`): así encaja en las reglas
      ya publicadas (la colección `worldDrafts` no tiene permisos y fallaba). Sin `updatedAt` ni `createdAt`
@@ -921,11 +933,13 @@ const firebaseBackend: Backend = {
   async getStaffState(clubId) {
     const { doc, getDoc } = await import("firebase/firestore");
     const snap = await getDoc(doc(fb()!.db, "staffMarkets", clubId));
-    return snap.exists() ? (snap.data() as StaffState) : null;
+    if (!snap.exists()) return null;
+    const st = snap.data() as StaffState;
+    return { ...st, periodIndex: unshiftPeriod(st.periodIndex) };
   },
   async saveStaffState(state) {
     const { doc, setDoc } = await import("firebase/firestore");
-    await setDoc(doc(fb()!.db, "staffMarkets", state.clubId), state);
+    await setDoc(doc(fb()!.db, "staffMarkets", state.clubId), { ...state, periodIndex: shiftPeriod(state.periodIndex) });
   },
   async addStaff(clubId, member) {
     const { doc, setDoc } = await import("firebase/firestore");
@@ -980,11 +994,13 @@ const firebaseBackend: Backend = {
   async getSeasonHistory(clubId) {
     const { doc, getDoc } = await import("firebase/firestore");
     const snap = await getDoc(doc(fb()!.db, "seasons", clubId));
-    return snap.exists() ? (snap.data() as SeasonHistoryState) : null;
+    if (!snap.exists()) return null;
+    const h = snap.data() as SeasonHistoryState;
+    return { ...h, lastSeasonId: unshiftSeason(h.lastSeasonId) };
   },
   async saveSeasonHistory(state) {
     const { doc, setDoc } = await import("firebase/firestore");
-    await setDoc(doc(fb()!.db, "seasons", state.clubId), state);
+    await setDoc(doc(fb()!.db, "seasons", state.clubId), { ...state, lastSeasonId: shiftSeason(state.lastSeasonId) });
   },
   async replaceSquad(_clubId, list, removedIds) {
     const { doc, writeBatch } = await import("firebase/firestore");
@@ -1001,11 +1017,13 @@ const firebaseBackend: Backend = {
   async getCompetitions(clubId) {
     const { doc, getDoc } = await import("firebase/firestore");
     const snap = await getDoc(doc(fb()!.db, "competitions", clubId));
-    return snap.exists() ? (snap.data() as CompetitionsState) : null;
+    if (!snap.exists()) return null;
+    const cs = snap.data() as CompetitionsState;
+    return { ...cs, seasonId: unshiftSeason(cs.seasonId) };
   },
   async saveCompetitions(state) {
     const { doc, setDoc } = await import("firebase/firestore");
-    await setDoc(doc(fb()!.db, "competitions", state.clubId), state);
+    await setDoc(doc(fb()!.db, "competitions", state.clubId), { ...state, seasonId: shiftSeason(state.seasonId) });
   },
 
   /* --- FASE 12: multijugador (documentos compartidos) --- */

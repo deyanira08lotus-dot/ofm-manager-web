@@ -691,6 +691,7 @@ export function tickPipeline(state: AcademyState, period: number = academyPeriod
   if (!list?.length) return state;
   let changed = false;
   const next = list.map((e) => {
+    if (e.lastPeriod > period) return { ...e, lastPeriod: period }; // reloj antiguo: no avanza ni retrocede
     if (e.lastPeriod >= period) return e;
     let cur: PipelineEntry = e;
     const steps = Math.min(6, period - e.lastPeriod);
