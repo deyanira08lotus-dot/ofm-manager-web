@@ -52,6 +52,7 @@ export default function MarketPage() {
 
   const [tab, setTab] = useState<"buscar" | "favoritos" | "contratos" | "ofertas" | "rumores" | "vender" | "historial">("buscar");
   const [f, setF] = useState<MarketFilters>(DEFAULT_FILTERS);
+  const [shown, setShown] = useState(60);
   const [showFilters, setShowFilters] = useState(false);
   const [target, setTarget] = useState<Listing | null>(null);
   const [fee, setFee] = useState(0);
@@ -263,7 +264,7 @@ export default function MarketPage() {
             <EmptyState icon={<Filter />} title="Ningún jugador coincide" text="Prueba a relajar los filtros o espera a la próxima actualización del mercado." />
           ) : (
             <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-              {listings.map((l) => {
+              {listings.slice(0, shown).map((l) => {
                 const n = market.negotiations[l.id];
                 const p = l.player;
                 return (
@@ -325,6 +326,12 @@ export default function MarketPage() {
                 );
               })}
             </div>
+          )}
+          {listings.length > shown && (
+            <button onClick={() => setShown((n) => n + 60)}
+                    className="mt-3 w-full rounded-2xl border border-white/10 bg-ink-850/80 py-3 text-sm font-semibold text-white/80">
+              Ver más jugadores ({listings.length - shown} restantes)
+            </button>
           )}
         </>
       )}

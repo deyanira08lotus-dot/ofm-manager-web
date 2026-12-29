@@ -5,7 +5,7 @@
  *   - Navegación: network-first con fallback offline
  *   - Firebase / APIs: SIEMPRE red (nunca se cachean datos de juego)
  */
-const VERSION = "v45";
+const VERSION = "v46";
 const SHELL_CACHE = `gestorpro-shell-${VERSION}`;
 const ASSET_CACHE = `gestorpro-assets-${VERSION}`;
 // Las caras no cambian: caché propia que sobrevive a las actualizaciones

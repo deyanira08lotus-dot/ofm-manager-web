@@ -12,6 +12,7 @@ import { createClubBundle, type CreateClubInput } from "@/game/club";
 import type { LeagueState } from "@/game/league";
 import type { MatchResult } from "@/game/match";
 import type { MarketState } from "@/game/market";
+import { stripWorldPool } from "@/game/market";
 import type { AcademyState, DraftState } from "@/game/youth";
 import type { StaffState } from "@/game/staff";
 import type { NationalState } from "@/game/national";
@@ -401,7 +402,7 @@ const localBackend: Backend = {
 
   async saveMarket(market) {
     const all = read<Record<string, MarketState>>(LS.markets, {});
-    all[market.clubId] = market;
+    all[market.clubId] = stripWorldPool(market);
     write(LS.markets, all);
   },
 
@@ -888,7 +889,7 @@ const firebaseBackend: Backend = {
 
   async saveMarket(market) {
     const { doc, setDoc } = await import("firebase/firestore");
-    await setDoc(doc(fb()!.db, "transfers", market.clubId), market);
+    await setDoc(doc(fb()!.db, "transfers", market.clubId), stripWorldPool(market));
   },
 
   async addPlayer(player) {

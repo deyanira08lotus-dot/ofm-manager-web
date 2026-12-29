@@ -240,9 +240,76 @@ export function generateListings(params: {
   return out.sort((a, b) => b.player.overall - a.player.overall);
 }
 
+/* ------------------------------------------------------------------ */
+/* Mercado mundial: +520 jugadores fijos del periodo (40 por país)      */
+/* ------------------------------------------------------------------ */
+
+export const WORLD_POOL_PREFIX = "wp_";
+const WORLD_POOL_PER_COUNTRY = 40;
+const ALL_POSITIONS: PositionCode[] = ["GK", "CB", "CB", "LB", "RB", "DM", "CM", "CM", "AM", "LW", "RW", "ST", "ST"];
+
+/** Determinista por periodo (igual para todos los managers); el interés depende de tu club */
+export function generateWorldPool(params: { clubReputation: number; period: number }): Listing[] {
+  const rng = new Rng(`worldpool:${params.period}`);
+  const now = gameNow();
+  const out: Listing[] = [];
+  let i = 0;
+  for (const country of COUNTRIES) {
+    for (let k = 0; k < WORLD_POOL_PER_COUNTRY; k++, i++) {
+      const kind: ListingKind = rng.weighted([["transfer", 70], ["loan", 15], ["free", 15]]);
+      const quality = rng.gauss(58, 15, 28, 82);
+      const player = generatePlayer({
+        seed: `${WORLD_POOL_PREFIX}${params.period}_${i}_${rng.int(1000, 9999)}`,
+        leagueCountry: country.code,
+        forceLocal: true,
+        position: rng.pick(ALL_POSITIONS),
+        quality,
+        minAge: kind === "free" ? 24 : 16,
+        maxAge: kind === "free" ? 37 : 35,
+        clubId: null,
+        origin: kind === "free" ? "free" : "transfer",
+      });
+      if (kind === "free") {
+        player.status = "free";
+        player.contract.wage = Math.round(player.contract.wage * 0.88);
+      }
+      const interest = Math.round(Math.max(5, Math.min(99,
+        50 + (params.clubReputation - player.reputation) * 0.7 +
+        (player.personality === "Ambicioso" ? -8 : 0) + (player.personality === "Leal" ? -5 : 0) + rng.int(-12, 14))));
+      out.push({
+        id: `${WORLD_POOL_PREFIX}l_${params.period}_${i}`,
+        player,
+        kind,
+        sellerName: kind === "free" ? "Agente libre" : `${rng.pick(CLUB_A)} ${rng.pick(CLUB_B)}`,
+        askingPrice: Math.round(askingPriceFor(player, kind, rng) / 5000) * 5000,
+        wageDemand: wageDemandFor(player, rng),
+        contractYears: rng.int(2, 5),
+        interest,
+        buyOption: kind === "loan" ? Math.round((player.value * rng.float(1.0, 1.6)) / 5000) * 5000 : undefined,
+        resalePct: kind === "transfer" && rng.chance(0.3) ? rng.pick([10, 15, 20]) : undefined,
+        expiresAt: addDays(now, MARKET_PERIOD_DAYS).toISOString(),
+      });
+    }
+  }
+  return out;
+}
+
+/** Añade el mercado mundial si el escaparate aún no lo tiene (no se guarda en la nube: pesa mucho) */
+export function withWorldPool(market: MarketState, club: Club): MarketState {
+  if (market.listings.some((l) => l.id.startsWith(WORLD_POOL_PREFIX))) return market;
+  const pool = generateWorldPool({ clubReputation: club.reputation, period: market.periodIndex });
+  return { ...market, listings: [...market.listings, ...pool].sort((a, b) => b.player.overall - a.player.overall) };
+}
+
+/** Quita el mercado mundial antes de guardar (se regenera idéntico al cargar) */
+export function stripWorldPool(market: MarketState): MarketState {
+  if (!market.listings.some((l) => l.id.startsWith(WORLD_POOL_PREFIX))) return market;
+  return { ...market, listings: market.listings.filter((l) => !l.id.startsWith(WORLD_POOL_PREFIX)) };
+}
+
 export function createMarket(club: Club): MarketState {
   const period = marketPeriod();
-  return {
+  return withWorldPool({
     id: club.id,
     ownerUid: club.ownerUid,
     clubId: club.id,
@@ -261,7 +328,7 @@ export function createMarket(club: Club): MarketState {
     loansOut: [],
     history: [],
     updatedAt: Date.now(),
-  };
+  }, club);
 }
 
 /** Refresca el escaparate si ha cambiado el periodo y caduca ofertas viejas */
@@ -289,7 +356,7 @@ export function refreshMarket(market: MarketState, club: Club): MarketState {
   if (validOffers.length !== next.incomingOffers.length) {
     next = { ...next, incomingOffers: validOffers };
   }
-  return next;
+  return withWorldPool(next, club);
 }
 
 /** Mejora de un jugador tras jugar cedido: los jóvenes ganan más minutos y más nivel */

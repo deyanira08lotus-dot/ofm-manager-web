@@ -310,14 +310,18 @@ interface PvpRef {
 const chatLen = { current: 0 };
 
 /** Escaparate compartido: scope = periodo + país (el mismo para todos los managers del país) */
-function takenScope(mk: MarketState, country: string): string {
-  return `mk${mk.periodIndex}_${country}`;
+function takenScope(mk: MarketState, country: string, playerId = ""): string {
+  return playerId.startsWith("wp_") ? `mk${mk.periodIndex}_world` : `mk${mk.periodIndex}_${country}`;
 }
 
 /** Quita del escaparate los jugadores que otro manager ya fichó */
 async function dropTakenListings(mk: MarketState, country: string): Promise<MarketState> {
   try {
-    const taken = await backend.getTakenPlayers(takenScope(mk, country));
+    const [a, b] = await Promise.all([
+      backend.getTakenPlayers(takenScope(mk, country)),
+      backend.getTakenPlayers(takenScope(mk, country, "wp_")),
+    ]);
+    const taken = [...a, ...b];
     if (taken.length === 0) return mk;
     const set = new Set(taken);
     const left = mk.listings.filter((l) => !set.has(l.player.id));
@@ -1751,7 +1755,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
           backend.saveClub(res.club),
           backend.saveMarket(res.market),
         ]);
-        if (signedPid) backend.markPlayerTaken(takenScope(market, club.country), club.country, signedPid).catch(() => {});
+        if (signedPid) backend.markPlayerTaken(takenScope(market, club.country, signedPid), club.country, signedPid).catch(() => {});
         const item: NewsItem = {
           id: uid("news"), clubId: club.id, date: gameNow().toISOString(), category: "mercado",
           title: `Fichaje cerrado: ${res.player.name}`,
@@ -1799,7 +1803,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
         setRawPlayers((prev) => [...prev.filter((p) => p.id !== ownPlayerId), res.player!].sort((a, b) => b.overall - a.overall));
         backend.removePlayer(ownPlayerId).catch(() => {});
         await Promise.all([backend.addPlayer(res.player), backend.saveClub(clubAfter), backend.saveMarket(res.market)]);
-        backend.markPlayerTaken(takenScope(market, club.country), club.country, listing.player.id).catch(() => {});
+        backend.markPlayerTaken(takenScope(market, club.country, listing.player.id), club.country, listing.player.id).catch(() => {});
         const item: NewsItem = {
           id: uid("news"), clubId: club.id, date: gameNow().toISOString(), category: "mercado",
           title: `Trueque cerrado: ${own.name} por ${res.player.name}`,
