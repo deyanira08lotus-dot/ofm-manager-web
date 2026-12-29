@@ -49,7 +49,7 @@ export default function ProfilePage() {
         await saveProfile({ clubBadgeUrl: res.url });
       }
       setMsg({
-        text: `Imagen guardada (${Math.round(res.bytes / 1024)} KB${res.local ? ", modo local" : ", Firebase Storage"}).`,
+        text: `Imagen guardada (${Math.round(res.bytes / 1024)} KB${res.local ? ", modo local" : ", en tu perfil"}).`,
         ok: true,
       });
     } catch (e) {

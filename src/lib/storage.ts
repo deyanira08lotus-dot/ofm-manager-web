@@ -37,7 +37,7 @@ export async function compressImage(file: File): Promise<Blob> {
   bitmap.close?.();
 
   const blob = await new Promise<Blob | null>((resolve) =>
-    canvas.toBlob(resolve, "image/webp", 0.86)
+    canvas.toBlob(resolve, "image/webp", 0.8)
   );
   if (blob) return blob;
   const png = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
@@ -79,20 +79,12 @@ export async function uploadImage(
   const blob = await compressImage(file);
   if (blob.size > MAX_UPLOAD_BYTES) throw new Error("La imagen comprimida sigue siendo demasiado grande.");
 
-  if (!firebaseConfigured) {
-    const dataUrl = await blobToDataUrl(blob);
-    localStorage.setItem(`fm.img.${kind}.${uid}`, dataUrl);
-    return { url: dataUrl, bytes: blob.size, local: true };
-  }
-
-  const { getDownloadURL, ref, uploadBytes } = await import("firebase/storage");
-  const ctx = fb()!;
-  const ext = blob.type === "image/webp" ? "webp" : "png";
-  const path = `${kind}/${uid}/badge.${ext}`;
-  const storageRef = ref(ctx.storage, path);
-  await uploadBytes(storageRef, blob, { contentType: blob.type, cacheControl: "public,max-age=604800" });
-  const url = await getDownloadURL(storageRef);
-  return { url, bytes: blob.size, local: false };
+  /* La imagen ya va comprimida a 256 px (≈10-25 KB): se guarda directamente en el perfil
+     como data-URL. Así no depende de Firebase Storage (que exige plan de pago) y no puede fallar
+     por permisos; además avatar y escudo ya no se pisan entre sí. */
+  const dataUrl = await blobToDataUrl(blob);
+  if (!firebaseConfigured) localStorage.setItem(`fm.img.${kind}.${uid}`, dataUrl);
+  return { url: dataUrl, bytes: blob.size, local: !firebaseConfigured };
 }
 
 /** Recupera una imagen guardada en modo local */
