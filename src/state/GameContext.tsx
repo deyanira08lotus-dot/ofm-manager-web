@@ -319,11 +319,15 @@ function takenScope(mk: MarketState, country: string, playerId = ""): string {
 /** Quita del escaparate los jugadores que otro manager ya fichó */
 async function dropTakenListings(mk: MarketState, country: string): Promise<MarketState> {
   try {
-    const [a, b] = await Promise.all([
-      backend.getTakenPlayers(takenScope(mk, country)),
-      backend.getTakenPlayers(takenScope(mk, country, "wp_")),
+    /* Fuente de verdad: los jugadores ya creados en `players` (cada fichaje real deja uno),
+       más el registro compartido. Así un fichaje desaparece para todos aunque falle un aviso. */
+    const [a, b, c, d] = await Promise.all([
+      backend.getTakenPlayers(takenScope(mk, country)).catch(() => [] as string[]),
+      backend.getTakenPlayers(takenScope(mk, country, "wp_")).catch(() => [] as string[]),
+      backend.getSignedIdsByPrefix(`mk_${mk.periodIndex}_`).catch(() => [] as string[]),
+      backend.getSignedIdsByPrefix(`wp_${mk.periodIndex}_`).catch(() => [] as string[]),
     ]);
-    const taken = [...a, ...b];
+    const taken = [...a, ...b, ...c, ...d];
     if (taken.length === 0) return mk;
     const set = new Set(taken);
     const left = mk.listings.filter((l) => !set.has(l.player.id));
@@ -622,6 +626,10 @@ export function GameProvider({ children }: { children: ReactNode }) {
         if (!mk) mk = createMarket(c);
         else mk = refreshMarket(mk, c);
         mk = await dropTakenListings(mk, c.country);
+        {
+          const mine = new Set(sorted.map((p) => p.id));
+          if (mk.listings.some((l) => mine.has(l.player.id))) mk = { ...mk, listings: mk.listings.filter((l) => !mine.has(l.player.id)) };
+        }
         /* Fin de cesión: los jugadores cedidos vuelven a su club */
         {
           const back = returnLoans(mk);
@@ -950,7 +958,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!club || !market) return;
     const country = club.country;
-    const t = window.setInterval(async () => {
+    const check = async () => {
       const cur = marketRef.current;
       if (!cur) return;
       const fresh = await dropTakenListings(cur, country);
@@ -961,8 +969,12 @@ export function GameProvider({ children }: { children: ReactNode }) {
           return { ...prev, listings: prev.listings.filter((l) => ids.has(l.player.id)) };
         });
       }
-    }, 20000);
-    return () => window.clearInterval(t);
+    };
+    void check();
+    const onVis = () => { if (document.visibilityState === "visible") void check(); };
+    document.addEventListener("visibilitychange", onVis);
+    const t = window.setInterval(check, 15000);
+    return () => { window.clearInterval(t); document.removeEventListener("visibilitychange", onVis); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [club?.id, !!market]);
 

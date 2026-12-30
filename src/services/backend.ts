@@ -108,6 +108,8 @@ export interface Backend {
   listWorldLeagues(): Promise<WorldLeague[]>;
   /** Registro compartido de jugadores del escaparate que ya fichó algún manager */
   getTakenPlayers(scope: string): Promise<string[]>;
+  /** ids de jugadores ya fichados por algún club (existen en `players`) cuyo id empieza por `prefix` */
+  getSignedIdsByPrefix(prefix: string): Promise<string[]>;
   markPlayerTaken(scope: string, country: string, playerId: string): Promise<void>;
   getLeagueChat(leagueId: string): Promise<LeagueChatMsg[]>;
   postLeagueChat(league: { id: string; country: string; division: number; seasonId: string }, msg: LeagueChatMsg): Promise<void>;
@@ -522,6 +524,9 @@ const localBackend: Backend = {
   },
   async getTakenPlayers(scope) {
     return read<Record<string, string[]>>("fm.takenPlayers", {})[scope] ?? [];
+  },
+  async getSignedIdsByPrefix(prefix) {
+    return Object.keys(read<Record<string, Player>>(LS.players, {})).filter((id) => id.startsWith(prefix));
   },
   async markPlayerTaken(scope, _country, playerId) {
     const all = read<Record<string, string[]>>("fm.takenPlayers", {});
@@ -1065,6 +1070,12 @@ const firebaseBackend: Backend = {
     const { doc, getDoc } = await import("firebase/firestore");
     const snap = await getDoc(doc(fb()!.db, "worldLeagues", `${scope}__taken`));
     return snap.exists() ? ((snap.data() as { taken?: string[] }).taken ?? []) : [];
+  },
+  async getSignedIdsByPrefix(prefix) {
+    const { collection, documentId, getDocs, query, where } = await import("firebase/firestore");
+    const q = query(collection(fb()!.db, "players"), where(documentId(), ">=", prefix), where(documentId(), "<", prefix + "\uf8ff"));
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => d.id);
   },
   async markPlayerTaken(scope, country, playerId) {
     const { doc, getDoc, setDoc, updateDoc, arrayUnion } = await import("firebase/firestore");
