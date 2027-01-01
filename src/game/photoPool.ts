@@ -1,21 +1,40 @@
 /**
  * src/game/photoPool.ts
  * Retratos de los jugadores, asignados de forma DETERMINISTA según `seed`, nacionalidad y edad:
- *  - ADULTOS (20-40): 480 retratos dibujados por código (/public/adults/a_NNN.png), por rasgos y edad aparente.
+ *  - ADULTOS: banco de 1300 fotos (/public/faces/face_NNN.png) clasificadas por rasgos.
  *  - JUVENILES (<= YOUTH_MAX_AGE): 144 retratos estilo anime (/public/portraits/p_NNN.png),
  *    sin barba ni tatuajes, también clasificados por rasgos de cada país.
  *  - dentro de una plantilla registrada (registerSquadFaces) no se repite ninguna cara.
  */
 import { hashSeed } from "./rng";
-import { ADULT_GROUPS } from "./data/adultFaces";
+import { FACE_GROUPS } from "./data/faceGroups";
 import { YOUTH_GROUPS, YOUTH_OLDER } from "./data/youthFaces";
 
-export const PHOTO_POOL_SIZE = 480;
+export const PHOTO_POOL_SIZE = 1300;
 export const YOUTH_MAX_AGE = 19;
 
 type G = "A" | "J" | "L" | "E" | "X";
 
-const MIX: Record<string, Partial<Record<G, number>>> = {
+/** Pesos por país (suman 100). */
+const MIX_ADULT: Record<string, Partial<Record<G, number>>> = {
+  NGA: { A: 100 },
+  JPN: { J: 100 },
+  BRA: { A: 25, L: 20, X: 25, E: 30 },
+  MEX: { L: 55, X: 25, E: 20 },
+  CHI: { L: 45, E: 55 },
+  ARG: { E: 65, L: 35 },
+  ESP: { E: 85, L: 15 },
+  ITA: { E: 85, L: 15 },
+  POR: { E: 85, L: 15 },
+  FRA: { E: 65, A: 20, X: 15 },
+  ENG: { E: 82, A: 18 },
+  GER: { E: 95, A: 5 },
+  NED: { E: 88, A: 12 },
+};
+const DEFAULT_MIX_ADULT: Partial<Record<G, number>> = { E: 70, L: 20, A: 10 };
+
+/** Pesos por país (suman 100). */
+const MIX_YOUTH: Record<string, Partial<Record<G, number>>> = {
   NGA: { A: 100 },
   JPN: { J: 75, X: 25 },
   BRA: { A: 25, L: 45, X: 15, E: 15 },
@@ -30,7 +49,7 @@ const MIX: Record<string, Partial<Record<G, number>>> = {
   GER: { E: 55, X: 35, A: 10 },
   NED: { E: 55, X: 30, A: 15 },
 };
-const DEFAULT_MIX: Partial<Record<G, number>> = { E: 40, X: 30, L: 20, A: 10 };
+const DEFAULT_MIX_YOUTH: Partial<Record<G, number>> = { E: 40, X: 30, L: 20, A: 10 };
 
 const OLDER = new Set(YOUTH_OLDER);
 const YOUTH_POOLS: Record<G, number[]> = {
@@ -43,8 +62,8 @@ const YOUTH_POOLS: Record<G, number[]> = {
 
 const isYouth = (age: number | undefined) => age !== undefined && age <= YOUTH_MAX_AGE;
 
-function pickGroup(nationality: string, h: number): G {
-  const mix = (MIX[nationality] ?? DEFAULT_MIX);
+function pickGroup(nationality: string, h: number, youth: boolean): G {
+  const mix = (youth ? MIX_YOUTH[nationality] ?? DEFAULT_MIX_YOUTH : MIX_ADULT[nationality] ?? DEFAULT_MIX_ADULT);
   let r = h % 100;
   for (const g of ["A", "J", "L", "E", "X"] as G[]) {
     const w = mix[g] ?? 0;
@@ -59,16 +78,12 @@ interface Pool { youth: boolean; ids: number[] }
 function poolFor(seed: string, nationality: string | undefined, age: number | undefined): Pool | null {
   if (!nationality) return null;
   const youth = isYouth(age);
-  const g = pickGroup(nationality, hashSeed(`${seed}:grp`));
-  if (youth) return { youth: true, ids: YOUTH_POOLS[g] };
-  const b = ADULT_GROUPS[g];
-  const a = age ?? 27;
-  const ids = a <= 27 ? b.y : a <= 34 ? b.m : b.o;
-  return { youth: false, ids: ids.length >= 3 ? ids : [...b.y, ...b.m, ...b.o] };
+  const g = pickGroup(nationality, hashSeed(`${seed}:grp`), youth);
+  return youth ? { youth: true, ids: YOUTH_POOLS[g] } : { youth: false, ids: FACE_GROUPS[g] };
 }
 
 const urlOf = (youth: boolean, idx: number) =>
-  youth ? `/portraits/p_${String(idx).padStart(3, "0")}.png` : `/adults/a_${String(idx).padStart(3, "0")}.png`;
+  youth ? `/portraits/p_${String(idx).padStart(3, "0")}.png` : `/faces/face_${String(idx).padStart(3, "0")}.png`;
 
 /** Cara preferida (sin comprobar repeticiones) */
 export function photoIndexForSeed(seed: string, nationality?: string, age?: number): number {
@@ -95,7 +110,7 @@ export function registerSquadFaces(players: FaceSubject[]): void {
   const used = new Set<string>();
   const ordered = players.slice().sort((a, b) => (a.seed < b.seed ? -1 : a.seed > b.seed ? 1 : 0));
   for (const p of ordered) {
-    const pool = poolFor(p.seed, p.nationality, p.age) ?? { youth: false, ids: ADULT_GROUPS.E.m };
+    const pool = poolFor(p.seed, p.nationality, p.age) ?? { youth: false, ids: FACE_GROUPS.E };
     const start = hashSeed(`${p.seed}:photo`) % pool.ids.length;
     let pick = urlOf(pool.youth, pool.ids[start]);
     for (let i = 0; i < pool.ids.length; i++) {
