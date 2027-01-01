@@ -1,17 +1,17 @@
 /**
  * src/game/photoPool.ts
- * Banco de 1300 fotos (/public/faces/face_NNN.png). Cada jugador recibe una
+ * Banco de 144 retratos anime (/public/portraits/p_NNN.png). Cada jugador recibe una
  * foto DETERMINISTA según su `seed`, su nacionalidad y su edad:
  *  - las fotos están clasificadas por rasgos (FACE_GROUPS) y cada país solo
  *    usa los grupos que le corresponden;
- *  - los juveniles (15-18 años) solo usan rostros sin barba (FACE_CLEAN);
+ *  - los juveniles solo usan rostros sin barba ni tatuajes;
  *  - dentro de una plantilla registrada (registerSquadFaces) no se repite
  *    ninguna cara.
  */
 import { hashSeed } from "./rng";
-import { FACE_GROUPS, FACE_CLEAN } from "./data/faceGroups";
+import { FACE_GROUPS, FACE_OLDER } from "./data/faceGroups";
 
-export const PHOTO_POOL_SIZE = 1300;
+export const PHOTO_POOL_SIZE = 144;
 export const YOUTH_MAX_AGE = 19;
 
 type G = "A" | "J" | "L" | "E" | "X";
@@ -19,42 +19,30 @@ type G = "A" | "J" | "L" | "E" | "X";
 /** Pesos por país (suman 100). */
 const MIX: Record<string, Partial<Record<G, number>>> = {
   NGA: { A: 100 },
-  JPN: { J: 100 },
-  BRA: { A: 25, L: 20, X: 25, E: 30 },
-  MEX: { L: 55, X: 25, E: 20 },
-  CHI: { L: 45, E: 55 },
-  ARG: { E: 65, L: 35 },
-  ESP: { E: 85, L: 15 },
-  ITA: { E: 85, L: 15 },
-  POR: { E: 85, L: 15 },
-  FRA: { E: 65, A: 20, X: 15 },
-  ENG: { E: 82, A: 18 },
-  GER: { E: 95, A: 5 },
-  NED: { E: 88, A: 12 },
+  JPN: { J: 75, X: 25 },
+  BRA: { A: 25, L: 45, X: 15, E: 15 },
+  MEX: { L: 75, X: 15, E: 10 },
+  CHI: { L: 70, X: 15, E: 15 },
+  ARG: { L: 35, E: 30, X: 35 },
+  ESP: { E: 40, X: 35, L: 25 },
+  ITA: { E: 40, X: 40, L: 20 },
+  POR: { E: 40, X: 35, L: 25 },
+  FRA: { E: 35, A: 25, X: 25, L: 15 },
+  ENG: { E: 55, A: 20, X: 25 },
+  GER: { E: 55, X: 35, A: 10 },
+  NED: { E: 55, X: 30, A: 15 },
 };
-const DEFAULT_MIX: Partial<Record<G, number>> = { E: 70, L: 20, A: 10 };
+const DEFAULT_MIX: Partial<Record<G, number>> = { E: 40, X: 30, L: 20, A: 10 };
 
-/**
- * Rostros que se ven JÓVENES (piel lisa, sin barba ni calvicie), elegidos a mano entre los
- * rostros sin barba. Los juveniles solo usan estos, para que no parezcan veteranos.
- */
-const YOUNG_FACES = new Set([
-  1, 2, 3, 4, 5, 7, 11, 13, 16, 17, 21, 22, 23, 25, 27, 28, 29, 31, 34, 35, 38, 39, 47, 48, 50, 60, 70, 72, 75, 82,
-  88, 93, 94, 97, 101, 102, 105, 111, 112, 113, 114, 122, 123, 128, 129, 139, 141, 142, 143, 146, 147, 159, 168,
-  171, 174, 175, 182, 187, 197, 201, 203, 206, 211, 226, 229, 239, 241, 242, 246, 247, 251, 252, 259, 267, 268,
-  270, 271, 276, 283, 286, 292, 301, 302, 401, 408, 412, 414, 418, 421, 429, 431, 458, 464, 465, 472, 484, 493, 499,
-]);
-const CLEAN = new Set(FACE_CLEAN.filter((n) => YOUNG_FACES.has(n)));
+/** Juveniles: sin barba, bigote ni tatuajes */
+const OLDER = new Set(FACE_OLDER);
 const CLEAN_POOLS: Record<G, number[]> = {
-  A: FACE_GROUPS.A.filter((n) => CLEAN.has(n)),
-  J: FACE_GROUPS.J.filter((n) => CLEAN.has(n)),
-  E: FACE_GROUPS.E.filter((n) => CLEAN.has(n)),
-  X: FACE_GROUPS.X.filter((n) => CLEAN.has(n)),
-  L: [],
+  A: FACE_GROUPS.A.filter((n) => !OLDER.has(n)),
+  J: FACE_GROUPS.J.filter((n) => !OLDER.has(n)),
+  L: FACE_GROUPS.L.filter((n) => !OLDER.has(n)),
+  E: FACE_GROUPS.E.filter((n) => !OLDER.has(n)),
+  X: FACE_GROUPS.X.filter((n) => !OLDER.has(n)),
 };
-// Latinos sin barba: hay pocos, se repiten en el sorteo (peso x6) y se completan con europeos/mediterráneos
-const LATINO_CLEAN = FACE_GROUPS.L.filter((n) => CLEAN.has(n));
-CLEAN_POOLS.L = [...LATINO_CLEAN, ...LATINO_CLEAN, ...LATINO_CLEAN, ...LATINO_CLEAN, ...LATINO_CLEAN, ...LATINO_CLEAN, ...CLEAN_POOLS.E];
 
 function pickGroup(nationality: string, h: number): G {
   const mix = MIX[nationality] ?? DEFAULT_MIX;
@@ -116,7 +104,7 @@ export function registerSquadFaces(players: FaceSubject[]): void {
 
 export function photoUrl(seed: string, nationality?: string, age?: number): string {
   const idx = assigned.get(seed) ?? photoIndexForSeed(seed, nationality, age);
-  return `/faces/face_${String(idx).padStart(3, "0")}.png`;
+  return `/portraits/p_${String(idx).padStart(3, "0")}.png`;
 }
 
 /** Variante espejo: duplica la variedad aparente entre clubes sin repetir el mismo gesto */
