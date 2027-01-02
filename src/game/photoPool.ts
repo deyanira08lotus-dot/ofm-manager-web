@@ -2,7 +2,7 @@
  * src/game/photoPool.ts
  * Retratos de los jugadores, asignados de forma DETERMINISTA según `seed`, nacionalidad y edad:
  *  - ADULTOS: banco de 1300 fotos (/public/faces/face_NNN.png) clasificadas por rasgos.
- *  - JUVENILES (<= YOUTH_MAX_AGE): 320 retratos estilo anime (/public/portraits/p_NNN.png),
+ *  - JUVENILES (<= YOUTH_MAX_AGE): 448 retratos estilo anime (/public/portraits/p_NNN.png),
  *    sin barba ni tatuajes, también clasificados por rasgos de cada país.
  *  - dentro de una plantilla registrada (registerSquadFaces) no se repite ninguna cara.
  */
