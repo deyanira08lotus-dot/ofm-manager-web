@@ -2,7 +2,7 @@
  * src/game/photoPool.ts
  * Retratos de los jugadores, asignados de forma DETERMINISTA según `seed`, nacionalidad y edad:
  *  - ADULTOS: banco de 1300 fotos (/public/faces/face_NNN.png) clasificadas por rasgos.
- *  - JUVENILES (<= YOUTH_MAX_AGE): 144 retratos estilo anime (/public/portraits/p_NNN.png),
+ *  - JUVENILES (<= YOUTH_MAX_AGE): 320 retratos estilo anime (/public/portraits/p_NNN.png),
  *    sin barba ni tatuajes, también clasificados por rasgos de cada país.
  *  - dentro de una plantilla registrada (registerSquadFaces) no se repite ninguna cara.
  */
@@ -36,7 +36,7 @@ const DEFAULT_MIX_ADULT: Partial<Record<G, number>> = { E: 70, L: 20, A: 10 };
 /** Pesos por país (suman 100). */
 const MIX_YOUTH: Record<string, Partial<Record<G, number>>> = {
   NGA: { A: 100 },
-  JPN: { J: 75, X: 25 },
+  JPN: { J: 100 },
   BRA: { A: 25, L: 45, X: 15, E: 15 },
   MEX: { L: 75, X: 15, E: 10 },
   CHI: { L: 70, X: 15, E: 15 },
